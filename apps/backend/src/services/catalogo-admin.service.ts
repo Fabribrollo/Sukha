@@ -159,7 +159,9 @@ export function editarColeccion(db: Db, id: number, d: z.infer<typeof EdicionCol
 
 // ───────────── Productos ─────────────
 
-export function listarProductos(db: Db, filtro: { estado?: string; q?: string; marcaId?: number; categoriaId?: number }) {
+export function listarProductos(db: Db, filtro: { estado?: string; q?: string; marcaId?: number; categoriaId?: number; stock?: string }) {
+  // «Disponible» = al menos una variante activa con stock (igual que en la tienda).
+  const disponible = sql<number>`EXISTS (SELECT 1 FROM variante WHERE producto_id = ${producto.id} AND activa = 1 AND stock > 0)`;
   return db
     .select({
       id: producto.id,
@@ -184,9 +186,10 @@ export function listarProductos(db: Db, filtro: { estado?: string; q?: string; m
         // Una categoría principal incluye los productos de sus subcategorías.
         filtro.categoriaId ? or(eq(producto.categoriaId, filtro.categoriaId), eq(categoria.padreId, filtro.categoriaId)) : undefined,
         filtro.q ? like(producto.nombre, `%${filtro.q}%`) : undefined,
+        filtro.stock === 'con' ? sql`${disponible} = 1` : filtro.stock === 'sin' ? sql`${disponible} = 0` : undefined,
       ),
     )
-    .orderBy(desc(producto.creadoEn));
+    .orderBy(...(filtro.stock === 'primero' ? [desc(disponible), desc(producto.creadoEn)] : [desc(producto.creadoEn)]));
 }
 
 export async function obtenerProducto(db: Db, id: number) {

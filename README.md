@@ -37,7 +37,7 @@ Secretos locales: copiar `apps/backend/.dev.vars.example` a `apps/backend/.dev.v
 
 ## Tienda (`apps/frontend`)
 
-Rutas públicas: `/`, `/productos`, `/ofertas`, `/buscar?q=`, `/categoria/[slug]`, `/coleccion/[slug]`, `/producto/[slug]`, `/carrito`, `/checkout`, `/pedido/[token]` (seguimiento), `/pedido/buscar`, `/arrepentimiento`, `/quienes-somos`, `/preguntas-frecuentes`, `/cambios-y-devoluciones`, `/contacto`, `/novedades/baja/[token]`, `/robots.txt` y `/sitemap.xml`. El plan con las decisiones de diseño está en `docs/PLAN-TIENDA.md` y los contratos de la API en `docs/API.md`.
+Rutas públicas: `/`, `/productos`, `/ofertas`, `/buscar?q=`, `/categoria/[slug]`, `/coleccion/[slug]`, `/producto/[slug]`, `/carrito`, `/checkout`, `/pedido/[token]` (seguimiento), `/pedido/buscar`, `/arrepentimiento`, `/quienes-somos`, `/preguntas-frecuentes`, `/cambios-y-devoluciones`, `/contacto`, `/links` (la de la bio de Instagram, se arma en Configuración → Links), `/novedades/baja/[token]`, `/robots.txt` y `/sitemap.xml`. El plan con las decisiones de diseño está en `docs/PLAN-TIENDA.md` y los contratos de la API en `docs/API.md`.
 
 - Colores, tipografía y bordes son variables en `src/styles/tienda.css` (`@theme`): cambiar la identidad visual es tocar ese archivo.
 - El carrito vive en el navegador (`localStorage`, clave `sukha:carrito`); los totales los calcula siempre el backend.

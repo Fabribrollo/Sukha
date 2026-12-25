@@ -52,7 +52,8 @@ const estado = Astro.url.searchParams.get('estado') ?? '';
 const q = Astro.url.searchParams.get('q') ?? '';
 const marca = Astro.url.searchParams.get('marca') ?? '';
 const categoria = Astro.url.searchParams.get('categoria') ?? '';
-const consulta = new URLSearchParams({ ...(estado && { estado }), ...(q && { q }), ...(marca && { marca }), ...(categoria && { categoria }) });
+const stock = Astro.url.searchParams.get('stock') ?? '';
+const consulta = new URLSearchParams({ ...(estado && { estado }), ...(q && { q }), ...(marca && { marca }), ...(categoria && { categoria }), ...(stock && { stock }) });
 const [conteos, productos, categorias, opciones, colecciones, sugeridos] = await Promise.all([
   leer<Record<string, number>>(Astro.request, '/api/admin/productos/conteos'),
   leer<any[]>(Astro.request, `/api/admin/productos?${consulta}`),
@@ -97,6 +98,12 @@ const pestana = (activa: boolean) => ['rounded-lg px-3 py-1.5 text-sm font-mediu
 						{hijasDe(p.id).map((h) => <option value={h.id} selected={String(h.id) === categoria}>{h.nombre}</option>)}
 					</optgroup>
 				))}
+			</select>
+			<select name="stock" aria-label="Filtrar por stock" class="campo sm:w-52">
+				<option value="" selected={!stock}>Todo el stock</option>
+				<option value="con" selected={stock === 'con'}>Solo disponibles</option>
+				<option value="sin" selected={stock === 'sin'}>Solo sin stock</option>
+				<option value="primero" selected={stock === 'primero'}>Disponibles primero</option>
 			</select>
 			{marcas.length > 0 && (
 				<select name="marca" aria-label="Filtrar por marca o distribuidor" class="campo sm:w-52">

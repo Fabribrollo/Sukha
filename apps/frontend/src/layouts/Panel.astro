@@ -76,7 +76,7 @@ const grupos = [
   },
 ] as const;
 const ruta = Astro.url.pathname.replace(/\/$/, '') || '/admin';
-const actual = (href: string) => (href === '/admin' ? ruta === '/admin' : (ruta.startsWith(href) || (href === '/admin/promociones' && ruta === '/admin/cupones') || (href === '/admin/portada' && ruta === '/admin/cabecera')));
+const actual = (href: string) => (href === '/admin' ? ruta === '/admin' : (ruta.startsWith(href) || (href === '/admin/promociones' && ruta === '/admin/cupones') || (href === '/admin/portada' && ruta === '/admin/cabecera') || (href === '/admin/configuracion' && ruta === '/admin/links')));
 const admin = Astro.locals.admin;
 ---
 

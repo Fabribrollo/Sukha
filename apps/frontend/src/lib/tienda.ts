@@ -61,6 +61,17 @@ const enEditorDeCabecera = (request: Request) => {
 export const datosDeLaTienda = (request: Request) =>
   Promise.all([tienda(request), filtros(request), (enEditorDeCabecera(request) ? leer<MenuCabecera>(request, '/api/cabecera?borrador=1') : cabecera(request)).catch((): MenuCabecera => ({ items: [], tarjetasMovil: [] }))]).then(([tienda, filtros, menu]) => ({ tienda, filtros, menu }));
 
+// Página /links: cabecera y botones activos. Se guarda un minuto (la bio de Instagram trae picos de visitas) y se borra al guardar en el panel.
+export type LinksPublicos = {
+  nombre: string;
+  titulo: string;
+  descripcion: string;
+  logo: string | null;
+  links: { id: number; titulo: string; url: string; icono: string }[];
+};
+const links = compartido<LinksPublicos>('/api/links', 60);
+export const linksDeLaTienda = (request: Request) => links(request);
+
 // La portada publicada se guarda 30 segundos. (La vista previa del borrador nunca pasa por acá.)
 const portada = compartido<unknown>('/api/portada', 30);
 export const portadaPublicada = <T>(request: Request) => portada(request) as Promise<T>;
@@ -70,5 +81,5 @@ export const portadaPublicada = <T>(request: Request) => portada(request) as Pro
 // conservan su copia hasta un minuto (la misma espera de antes), que para una tienda con poco tráfico casi no se nota.
 export async function invalidarTienda(request: Request) {
   memorias.forEach((olvidar) => olvidar());
-  await purgarDelBorde(request, ['/api/tienda', '/api/catalogo/filtros', '/api/cabecera']);
+  await purgarDelBorde(request, ['/api/tienda', '/api/catalogo/filtros', '/api/cabecera', '/api/links']);
 }

@@ -113,6 +113,24 @@ Datos generales y textos que se editan desde el panel.
 
 `cuotasSinInteres` es `null` si las cuotas están desactivadas. `retiro` es `null` si no se ofrece retiro en persona. `emailContacto` y `datosLegales` pueden venir vacíos: en ese caso, no mostrarlos. `comercio` son los datos que exige la ley en el pie y en los textos legales (vacío = todavía no se cargó). `contenido` trae cada texto tal como se cargó en el panel; si un texto no está, la tienda usa el original de `apps/frontend/src/lib/textos.ts`.
 
+### `GET /api/links`
+
+Página `/links` de la tienda (la de la bio de Instagram): cabecera y botones activos, en el orden del panel. Sin sesión.
+
+```json
+{
+  "nombre": "Sukhä",
+  "titulo": "Sukhä · Links",
+  "descripcion": "Ropa para mujer.",
+  "logo": "/api/imagenes/links/…/grande.webp",
+  "links": [{ "id": 3, "titulo": "Seguinos en Instagram", "url": "https://instagram.com/…", "icono": "instagram" }]
+}
+```
+
+`icono` es uno de `instagram`, `google`, `facebook`, `whatsapp`, `tiktok`, `tienda`, `ubicacion`, `email` o `personalizado`. `url` es https, `mailto:`, `tel:` o una ruta de la tienda. `logo` es el propio de la página o, si no hay, el de la tienda (`null` = nombre en texto). `titulo` vacío = usar `nombre`.
+
+Panel (con sesión): `GET /api/admin/links` (todos, incluidos los ocultos), `POST /api/admin/links`, `PATCH /api/admin/links/{id}`, `DELETE /api/admin/links/{id}`, `PUT /api/admin/links/orden` (`{ ids }`), `POST|DELETE /api/admin/links/logo`. El título y el texto de la cabecera son las claves `links_titulo` y `links_descripcion` de `PUT /api/admin/configuracion/{clave}`.
+
 ## Catálogo
 
 ### `GET /api/catalogo/filtros`

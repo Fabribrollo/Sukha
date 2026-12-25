@@ -163,7 +163,7 @@ export async function listarProductos(db: Db, f: FiltroCatalogo): Promise<Listad
       .innerJoin(categoria, eq(categoria.id, producto.categoriaId))
       .leftJoin(padre, eq(padre.id, categoria.padreId))
       .where(filtros)
-      .orderBy(orden, desc(producto.id))
+      .orderBy(desc(tarjeta.disponible), orden, desc(producto.id))
       .limit(limite)
       .offset((pagina - 1) * limite),
     db

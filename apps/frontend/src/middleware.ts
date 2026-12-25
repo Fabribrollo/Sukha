@@ -59,7 +59,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
     if (import.meta.env.PROD) {
       h.set(
         'Content-Security-Policy',
-        "default-src 'self'; script-src 'self' 'inline-speculation-rules'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'",
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'inline-speculation-rules'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'",
       );
     }
   }

@@ -10,8 +10,10 @@ export async function aWebp(archivo: File, anchoMaximo: number): Promise<Blob> {
   lienzo.getContext('2d')!.drawImage(imagen, 0, 0, lienzo.width, lienzo.height);
   imagen.close();
   const blob = await new Promise<Blob | null>((listo) => lienzo.toBlob(listo, 'image/webp', CALIDAD));
-  // Safari viejo no sabe generar WebP y devuelve PNG: mejor avisar que subir algo que el servidor va a rechazar.
-  if (!blob || blob.type !== 'image/webp') throw new Error('Este navegador no puede convertir fotos a WebP. Probá con Chrome o Firefox.');
-  return blob;
+  if (blob?.type === 'image/webp') return blob;
+  // Safari no sabe generar WebP desde un canvas (devuelve PNG): se codifica con un módulo WebAssembly, que se baja solo si hace falta.
+  const { default: codificar } = await import('@jsquash/webp/encode');
+  const datos = lienzo.getContext('2d')!.getImageData(0, 0, lienzo.width, lienzo.height);
+  return new Blob([await codificar(datos, { quality: CALIDAD * 100 })], { type: 'image/webp' });
 }
 

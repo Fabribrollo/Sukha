@@ -80,6 +80,15 @@ adminRoutes.put('/imagenes/:id/archivos', catalogo.reencuadrarFoto);
 adminRoutes.get('/imagenes/:id/original', catalogo.originalDeFoto);
 adminRoutes.delete('/imagenes/:id', catalogo.eliminarFoto);
 
+// Página /links
+adminRoutes.get('/links', catalogo.verLinks);
+adminRoutes.post('/links', catalogo.crearLink);
+adminRoutes.put('/links/orden', catalogo.ordenarLinks);
+adminRoutes.post('/links/logo', catalogo.subirLogoDeLinks);
+adminRoutes.delete('/links/logo', catalogo.quitarLogoDeLinks);
+adminRoutes.patch('/links/:id', catalogo.editarLink);
+adminRoutes.delete('/links/:id', catalogo.eliminarLink);
+
 // Redirecciones
 adminRoutes.get('/redirecciones', catalogo.verRedirecciones);
 adminRoutes.post('/redirecciones', catalogo.agregarRedireccion);

@@ -129,6 +129,10 @@ export const CONFIGURACION = {
     .default({}),
   // Logo de la tienda: clave del archivo en KV (vacío = se usa el nombre en texto).
   logo_clave: z.string().trim().max(80).default(''),
+  // Página /links: título y texto de la cabecera (vacío = el nombre de la tienda / sin texto) y logo propio (vacío = el de la tienda).
+  links_titulo: z.string().trim().max(60).default(''),
+  links_descripcion: z.string().trim().max(200).default(''),
+  links_logo_clave: z.string().trim().max(80).default(''),
   // Favicon (el iconito de la pestaña) y nombre de la tienda en el título de cada página.
   favicon_clave: z.string().trim().max(80).default(''),
   titulo_tienda: z.string().trim().min(1).max(60).default('Sukhä'),

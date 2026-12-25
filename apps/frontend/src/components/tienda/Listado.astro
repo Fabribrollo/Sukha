@@ -180,7 +180,6 @@ const tituloSeccion = "flex min-h-11 cursor-pointer items-center justify-between
 				<>
 					<Grilla productos={productos} tienda={tienda} columnas={3} prioridad={4} detalle />
 					<div class="mt-14 flex flex-col items-center gap-4" data-mas>
-						<p class="text-suave text-[13px]" aria-live="polite">Viste <span data-vistas>{Math.min(datos.pagina * datos.porPagina, total)}</span> de {total}</p>
 						{datos.pagina * datos.porPagina < total && <a href={conCambios(Astro.url, { pagina: String(datos.pagina + 1) }, true)} rel="next" data-ver-mas class="boton boton-secundario min-h-[52px] px-12">Ver más</a>}
 					</div>
 				</>
@@ -289,7 +288,6 @@ const tituloSeccion = "flex min-h-11 cursor-pointer items-center justify-between
 				const html = await (await fetch(boton.href)).text();
 				const doc = new DOMParser().parseFromString(html, 'text/html');
 				for (const li of doc.querySelectorAll('section[aria-label=Productos] > ul > li')) lista.append(document.importNode(li, true));
-				mas.querySelector('[data-vistas]')!.textContent = String(lista.children.length);
 				const siguiente = doc.querySelector<HTMLAnchorElement>('[data-ver-mas]');
 				if (siguiente) boton.href = siguiente.href;
 				else boton.remove();

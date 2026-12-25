@@ -6,6 +6,7 @@ import { procesarCola } from '../services/emails.service';
 import { opcionesDeEnvio } from '../services/envios.service';
 import { crearPreferencia, firmaValida, procesarPago } from '../services/pagos.service';
 import { buscarToken, cargarPedido, cotizar, crearPedido, opcionesParaCarrito, seguimiento, vistaSeguimiento } from '../services/pedidos.service';
+import { linksPublicos } from '../services/links.service';
 import { cabeceraResuelta } from '../services/cabecera.service';
 import { leerPortadas, resolverPortada } from '../services/portada-secciones.service';
 import { sesionVigente } from '../services/auth.service';
@@ -77,6 +78,9 @@ export async function cabecera(c: C) {
   if (pidioBorrador) r.headers.set('cache-control', 'no-store');
   return r;
 }
+
+// Página /links: cabecera y botones activos, en orden.
+export const links = async (c: C) => c.json(await linksPublicos(conectar(c.env), c.env.DB));
 
 // Portada: secciones en orden, con sus productos, categorías y banners ya resueltos. Con `?borrador=1` y sesión de admin, la
 // vista previa del borrador; sin sesión se ignora y sale la portada publicada.

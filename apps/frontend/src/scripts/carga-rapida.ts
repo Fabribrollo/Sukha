@@ -7,6 +7,7 @@ import { mejorar } from './combo';
 import { ordenable } from './ordenable';
 import { etiquetaMaterial } from './materiales';
 import { formatearPesos } from './pesos';
+import { recortarConEncuadre, type Encuadre } from './recorte';
 import { aWebp } from './webp';
 
 type Op = { id: number; nombre: string; hex?: string | null; corto?: string; padreId?: number | null };
@@ -68,7 +69,7 @@ const idb = <T>(tienda: string, modo: IDBTransactionMode, f: (s: IDBObjectStore)
   });
 
 // `original`: la foto sin recortar (hasta 2000 px); falta en lo guardado por versiones anteriores.
-type Blobs = { chico: Blob; mediano: Blob; grande: Blob; original?: Blob };
+type Blobs = { chico: Blob; mediano: Blob; grande: Blob; original?: Blob; encuadre?: Encuadre };
 const miniaturas = new Map<string, string>();
 const fotoGuardada = (id: string) => idb<Blobs>('fotos', 'readonly', (s) => s.get(id));
 async function cargarMiniatura(id: string) {
@@ -184,7 +185,7 @@ const seccion = (titulo: string, cuerpo: string) => `<section class="space-y-4">
 const campo = (etiqueta: string, control: string) => `<div><span class="etiqueta">${etiqueta}</span>${control}</div>`;
 
 const miniatura = (foto: Foto, destino: string, bloqueada: boolean, tam = 'size-20', principal = false) =>
-  `<span data-id="${foto.id}" class="relative inline-block${bloqueada ? '' : ' cursor-grab'}"><img src="${miniaturas.get(foto.id) ?? ''}" alt="" class="${tam} rounded-xl border border-gray-200 object-cover" />${principal ? '<span class="absolute bottom-1 left-1 rounded-full bg-gray-900/80 px-1.5 text-[11px] font-medium text-white">Principal</span>' : ''}${bloqueada ? '' : `<button type="button" data-accion="foto-quitar" data-foto="${foto.id}" data-destino="${destino}" class="absolute -top-2 -right-2 flex size-6 items-center justify-center rounded-full bg-gray-800 text-white hover:bg-gray-900" title="Quitar foto" aria-label="Quitar foto">×</button>`}</span>`;
+  `<span data-id="${foto.id}" class="relative inline-block${bloqueada ? '' : ' cursor-grab'}"><img src="${miniaturas.get(foto.id) ?? ''}" alt="" ${bloqueada ? '' : `data-accion="foto-reencuadrar" data-foto="${foto.id}" title="Reencuadrar la foto"`} class="${tam} rounded-xl border border-gray-200 object-cover${bloqueada ? '' : ' cursor-pointer'}" />${principal ? '<span class="absolute bottom-1 left-1 rounded-full bg-gray-900/80 px-1.5 text-[11px] font-medium text-white">Principal</span>' : ''}${bloqueada ? '' : `<button type="button" data-accion="foto-quitar" data-foto="${foto.id}" data-destino="${destino}" class="absolute -top-2 -right-2 flex size-6 items-center justify-center rounded-full bg-gray-800 text-white hover:bg-gray-900" title="Quitar foto" aria-label="Quitar foto">×</button>`}</span>`;
 const botonFoto = (destino: string, tam: string, texto: string) =>
   `<label class="hover:border-brand-300 hover:bg-brand-25 hover:text-brand-600 flex ${tam} shrink-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-gray-300 text-gray-500 transition" title="Elegí fotos o soltalas acá">${svg(ICONOS.mas)}${texto ? `<span class="text-xs font-medium">${texto}</span>` : ''}<input type="file" accept="image/*" multiple data-foto-para="${destino}" class="sr-only" /></label>`;
 
@@ -489,8 +490,38 @@ contenedor.addEventListener('click', async (e) => {
     const lista = b.dataset.destino === 'principal' ? f.fotos : f.fotosColor[Number(b.dataset.destino)];
     cambio(() => lista.splice(lista.findIndex((x) => x.id === b.dataset.foto), 1), true);
     redibujar(f);
+  } else if (accion === 'foto-reencuadrar') {
+    await reencuadrarFoto(f, b.dataset.foto!);
   }
 });
+
+// Reencuadrar una foto del borrador: se abre el recorte (3:4, como se ve en la tienda) sobre la original guardada y se
+// rehacen los tres tamaños. Las fotos de versiones anteriores, sin original, parten de la grande y solo se pueden achicar.
+async function reencuadrarFoto(f: Fila, id: string) {
+  const blobs = await fotoGuardada(id);
+  if (!blobs) return decir('Se perdió la foto: agregala de nuevo.', true);
+  const origen = blobs.original ?? blobs.grande;
+  preparando++;
+  actualizarBotones();
+  try {
+    const r = await recortarConEncuadre(new File([origen], 'foto.webp', { type: 'image/webp' }), { aspecto: 3 / 4, encuadre: blobs.original ? (blobs.encuadre ?? null) : null });
+    if (!r) return;
+    decir('Guardando el nuevo encuadre…');
+    const nuevos: Blobs = { ...blobs, chico: await aWebp(r.archivo, 400), mediano: await aWebp(r.archivo, 900), grande: await aWebp(r.archivo, 1600), ...(blobs.original ? { encuadre: r.encuadre } : {}) };
+    await idb('fotos', 'readwrite', (s) => s.put(nuevos, id));
+    const vieja = miniaturas.get(id);
+    miniaturas.set(id, URL.createObjectURL(nuevos.chico));
+    if (vieja) URL.revokeObjectURL(vieja);
+    cambio(() => {}, true);
+    decir('');
+    redibujar(f);
+  } catch (e) {
+    decir(e instanceof Error ? e.message : 'No se pudo reencuadrar la foto.', true);
+  } finally {
+    preparando--;
+    actualizarBotones();
+  }
+}
 
 // Soltar fotos sobre la zona punteada.
 contenedor.addEventListener('dragover', (e) => (e.target as HTMLElement).closest('[data-zona]') && e.preventDefault());
@@ -623,7 +654,7 @@ async function subirFotos(f: Fila) {
     for (const t of ['chico', 'mediano', 'grande'] as const) datos.set(t, blobs[t], `${t}.webp`);
     if (blobs.original) {
       datos.set('original', blobs.original, 'original.webp');
-      datos.set('encuadre', JSON.stringify({ x: 0, y: 0, ancho: 1, alto: 1 }));
+      datos.set('encuadre', JSON.stringify(blobs.encuadre ?? { x: 0, y: 0, ancho: 1, alto: 1 }));
     }
     if (colorId) datos.set('colorId', String(colorId));
     decir(`Subiendo fotos de «${f.nombre}»…`);

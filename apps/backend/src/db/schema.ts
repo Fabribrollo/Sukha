@@ -199,6 +199,16 @@ export const promocion = sqliteTable("promocion", {
 	creadoEn: text("creado_en").default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 });
 
+export const link = sqliteTable("link", {
+	id: integer().primaryKey(),
+	titulo: text().notNull(),
+	url: text().notNull(),
+	icono: text({ enum: ["instagram", "google", "facebook", "whatsapp", "tiktok", "tienda", "ubicacion", "email", "personalizado"] }).default("personalizado").notNull(),
+	orden: integer().default(0).notNull(),
+	activo: integer().default(1).notNull(),
+	creadoEn: text("creado_en").default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
+});
+
 export const clienta = sqliteTable("clienta", {
 	id: integer().primaryKey(),
 	email: text().notNull(),

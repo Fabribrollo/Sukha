@@ -5,6 +5,8 @@ import * as cabecera from '../services/cabecera.service';
 import { Cabecera } from '../validations/cabecera.validation';
 import { aCsv, conteosProductos as conteos, stockParaExportar } from '../services/reportes.service';
 import { editarImagen, eliminarImagen, leerOriginal, ordenarImagenes, reemplazarImagen, subirImagen } from '../services/imagenes.service';
+import * as links from '../services/links.service';
+import { EdicionLink, NuevoLink, OrdenLinks } from '../validations/links.validation';
 import { quitarFavicon, quitarLogo, subirFavicon, subirLogo } from '../services/logo.service';
 import * as portada from '../services/portada.service';
 import { descartarBorrador, guardarBorrador, leerPortadas, publicarBorrador, subirImagenPortada } from '../services/portada-secciones.service';
@@ -53,7 +55,7 @@ export const editarColeccion = async (c: C) =>
   c.json(await catalogo.editarColeccion(conectar(c.env), idDe(c), await cuerpo(c, v.EdicionColeccion)));
 
 export const listarProductos = async (c: C) =>
-  c.json(await catalogo.listarProductos(conectar(c.env), { estado: c.req.query('estado'), q: c.req.query('q'), marcaId: Number(c.req.query('marca')) || undefined, categoriaId: Number(c.req.query('categoria')) || undefined }));
+  c.json(await catalogo.listarProductos(conectar(c.env), { estado: c.req.query('estado'), q: c.req.query('q'), marcaId: Number(c.req.query('marca')) || undefined, categoriaId: Number(c.req.query('categoria')) || undefined, stock: c.req.query('stock') }));
 export const conteosProductos = async (c: C) => c.json(await conteos(c.env.DB));
 export const exportarStock = async (c: C) =>
   c.body(aCsv(await stockParaExportar(c.env.DB)), 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="stock.csv"' });
@@ -175,3 +177,16 @@ export async function eliminarBanner(c: C) {
 export const verRedirecciones = async (c: C) => c.json(await listarRedirecciones(conectar(c.env)));
 export const agregarRedireccion = async (c: C) => c.json(await crearRedireccion(conectar(c.env), await cuerpo(c, v.NuevaRedireccion)), 201);
 export const quitarRedireccion = async (c: C) => c.json(await eliminarRedireccion(conectar(c.env), idDe(c)));
+
+// ───────────── Página /links ─────────────
+export const verLinks = async (c: C) => c.json(await links.verLinks(conectar(c.env), c.env.DB));
+export const crearLink = async (c: C) => c.json(await links.crearLink(conectar(c.env), await cuerpo(c, NuevoLink)), 201);
+export const editarLink = async (c: C) => c.json(await links.editarLink(conectar(c.env), idDe(c), await cuerpo(c, EdicionLink)));
+export const eliminarLink = async (c: C) => c.json(await links.eliminarLink(conectar(c.env), idDe(c)));
+export const ordenarLinks = async (c: C) => c.json(await links.ordenarLinks(conectar(c.env), (await cuerpo(c, OrdenLinks)).ids));
+export async function subirLogoDeLinks(c: C) {
+  const form = await c.req.formData().catch(() => null);
+  if (!form) throw new ErrorApp(400, 'Se esperaba un formulario con el archivo del logo.');
+  return c.json(await links.subirLogoLinks(c.env.IMAGENES, c.env.DB, form), 201);
+}
+export const quitarLogoDeLinks = async (c: C) => c.json(await links.quitarLogoLinks(c.env.IMAGENES, c.env.DB));

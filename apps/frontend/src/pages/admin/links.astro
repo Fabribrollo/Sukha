@@ -1,0 +1,168 @@
+---
+import { ExternalLink, GripVertical, ImagePlus, Link2, Pencil, Plus, Save, Trash2, X } from '@lucide/astro';
+import Campo from '../../components/panel/Campo.astro';
+import Tarjeta from '../../components/panel/Tarjeta.astro';
+import Vacio from '../../components/panel/Vacio.astro';
+import IconoLink from '../../components/tienda/IconoLink.astro';
+import Panel from '../../layouts/Panel.astro';
+import { api, leer } from '../../lib/api';
+import { errorDe, marcado, txt } from '../../lib/panel';
+
+export const prerender = false;
+
+// Los íconos que se pueden elegir y qué se espera en «Dirección» con cada uno.
+const ICONOS = [
+  ['instagram', 'Instagram', 'https://instagram.com/tuusuario'],
+  ['google', 'Reseñas de Google', 'https://g.page/r/…'],
+  ['facebook', 'Facebook', 'https://facebook.com/tupagina'],
+  ['whatsapp', 'WhatsApp', '+54 9 351 000 0000'],
+  ['tiktok', 'TikTok', 'https://tiktok.com/@tuusuario'],
+  ['tienda', 'Tienda online', 'https://sukhaind.com.ar'],
+  ['ubicacion', 'Ubicación (Google Maps)', 'https://maps.app.goo.gl/…'],
+  ['email', 'Email', 'hola@tudominio.com'],
+  ['personalizado', 'Otro link', 'https://…'],
+] as const;
+const nombreIcono = Object.fromEntries(ICONOS.map(([k, n]) => [k, n]));
+
+let error = '';
+let altaFallida = false;
+if (Astro.request.method === 'POST') {
+  const f = await Astro.request.formData();
+  const accion = String(f.get('accion'));
+  const id = f.get('id');
+  let r: Response | undefined;
+  if (accion === 'cabecera') {
+    for (const [clave, campo] of [['links_titulo', 'titulo'], ['links_descripcion', 'descripcion']]) {
+      r = await api(Astro.request, `/api/admin/configuracion/${clave}`, { valor: String(f.get(campo) ?? '').trim() }, 'PUT');
+      if (!r.ok) break;
+    }
+  } else if (accion === 'quitarLogo') {
+    r = await api(Astro.request, '/api/admin/links/logo', undefined, 'DELETE');
+  } else if (accion === 'borrar') {
+    r = await api(Astro.request, `/api/admin/links/${id}`, undefined, 'DELETE');
+  } else {
+    const datos = { titulo: txt(f, 'titulo') ?? '', url: txt(f, 'url') ?? '', icono: String(f.get('icono') ?? 'personalizado'), activo: marcado(f, 'activo') };
+    r = id ? await api(Astro.request, `/api/admin/links/${id}`, datos, 'PATCH') : await api(Astro.request, '/api/admin/links', datos);
+    altaFallida = !id && !r.ok;
+  }
+  if (r?.ok) return Astro.redirect(`${Astro.url.pathname}?ok`, 303);
+  if (r) error = await errorDe(r);
+}
+
+const { links, cabecera } = await leer<{ links: any[]; cabecera: { titulo: string; descripcion: string; logoPropio: string | null; logo: string | null } }>(Astro.request, '/api/admin/links');
+const dialogo = 'm-auto w-[calc(100%-2rem)] max-w-md rounded-2xl p-0 backdrop:bg-gray-900/50';
+const sinHttp = (u: string) => u.replace(/^(https?:\/\/|mailto:|tel:)/, '').replace(/\/$/, '');
+---
+
+<Panel titulo="Links de la tienda" error={error}>
+	<a slot="acciones" href="/links" target="_blank" rel="noopener" class="btn btn-secundario"><ExternalLink class="size-4" aria-hidden="true" />Ver la página</a>
+	<p class="text-theme-sm mb-5 text-gray-500">La página <strong class="font-medium text-gray-700">/links</strong> de tu tienda reúne tus links en un solo lugar: ideal para la bio de Instagram. Armala acá y cambiá el orden arrastrando.</p>
+
+	<div class="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+		<Tarjeta titulo="Links">
+			<Link2 slot="icono" class="size-5 text-gray-400" aria-hidden="true" />
+			<button slot="acciones" type="button" data-alta="alta-link" class="btn btn-primario"><Plus class="size-4" aria-hidden="true" />Nuevo link</button>
+			{links.length === 0 && <Vacio texto="Todavía no cargaste ningún link"><Link2 aria-hidden="true" /></Vacio>}
+			<ul data-lista data-orden="/api/admin/links/orden" class="divide-y divide-gray-100 rounded-xl border border-gray-200">
+				{links.map((l) => (
+					<li data-id={l.id} class="flex items-center gap-1 bg-white py-1.5 pr-2 pl-1">
+						<button type="button" data-asa class="btn-icono size-9 shrink-0 cursor-grab touch-none" title="Arrastrar para ordenar" aria-label={`Ordenar el link ${l.titulo}`}><GripVertical class="size-4" aria-hidden="true" /></button>
+						<IconoLink icono={l.icono} class="mx-1 size-5 shrink-0 text-gray-500" />
+						<span class="min-w-0 flex-1 px-1">
+							<span class:list={['block truncate text-sm font-medium', l.activo ? 'text-gray-700' : 'text-gray-400 line-through']}>{l.titulo}</span>
+							<span class="text-theme-xs block truncate text-gray-400">{sinHttp(l.url)}</span>
+						</span>
+						<label class="flex shrink-0 cursor-pointer items-center" title={l.activo ? 'Visible en la página' : 'Oculto'}>
+							<input type="checkbox" data-visible={l.id} checked={Boolean(l.activo)} class="peer sr-only" aria-label={`Mostrar ${l.titulo} en la página`} />
+							<span class="peer-checked:bg-brand-500 peer-focus-visible:ring-brand-500/30 relative h-6 w-11 rounded-full bg-gray-200 transition peer-focus-visible:ring-3 after:absolute after:top-0.5 after:left-0.5 after:size-5 after:rounded-full after:bg-white after:shadow-theme-sm after:transition-transform peer-checked:after:translate-x-5"></span>
+						</label>
+						<button type="button" data-editar="editar-link" data-datos={JSON.stringify({ id: l.id, titulo: l.titulo, url: l.icono === 'email' ? l.url.replace(/^mailto:/, '') : l.url, icono: l.icono, activo: Boolean(l.activo) })} class="btn-icono shrink-0" title="Editar" aria-label={`Editar el link ${l.titulo}`}><Pencil class="size-5" aria-hidden="true" /></button>
+					</li>
+				))}
+			</ul>
+			<p data-estado role="status" class="text-theme-xs mt-3 min-h-4 text-gray-500">Los cambios de orden y los interruptores se guardan solos.</p>
+		</Tarjeta>
+
+		<div class="space-y-5">
+			<Tarjeta titulo="Logo">
+				<ImagePlus slot="icono" class="size-5 text-gray-400" aria-hidden="true" />
+				<div class="flex items-center gap-4">
+					<div class="flex h-16 w-32 shrink-0 items-center justify-center rounded-xl border border-dashed border-gray-300 bg-gray-50 px-2">
+						{cabecera.logo ? <img src={cabecera.logo} alt="Logo de la página" class="max-h-12 max-w-full object-contain" /> : <span class="text-theme-xs font-semibold tracking-widest text-gray-400">SUKHÄ</span>}
+					</div>
+					<div class="min-w-0 flex-1">
+						<div class="flex flex-wrap items-center gap-2">
+							<form data-subida="/api/admin/links/logo" data-auto data-tamanos='{"logo":600}' class="flex items-center gap-2">
+								<label class="btn btn-secundario cursor-pointer">
+									<ImagePlus class="size-4" aria-hidden="true" />{cabecera.logoPropio ? 'Cambiar' : 'Subir'}
+									<input type="file" name="foto" accept="image/*" required class="sr-only" />
+								</label>
+								<p data-estado class="text-theme-xs text-gray-500" role="status"></p>
+							</form>
+							{cabecera.logoPropio && (
+								<details class="group flex items-center">
+									<summary class="btn btn-peligro-suave group-open:hidden" aria-label="Quitar el logo propio" title="Quitar"><Trash2 class="size-4" aria-hidden="true" /></summary>
+									<form method="post">
+										<input type="hidden" name="accion" value="quitarLogo" />
+										<button class="btn btn-peligro"><Trash2 class="size-4" aria-hidden="true" />¿Borrar?</button>
+									</form>
+								</details>
+							)}
+						</div>
+						<p class="text-theme-xs mt-2 text-gray-500">{cabecera.logoPropio ? 'Logo propio de esta página.' : 'Sin logo propio se usa el de la tienda (Configuración → Logo).'}</p>
+					</div>
+				</div>
+			</Tarjeta>
+
+			<Tarjeta titulo="Pestaña y texto">
+				<form method="post" class="space-y-4" autocomplete="off">
+					<input type="hidden" name="accion" value="cabecera" />
+					<Campo etiqueta="Título de la pestaña" nombre="titulo" valor={cabecera.titulo} maxlength="60" placeholder="Sukhä" ayuda="Se ve en la pestaña del navegador y en Google, no en la página: arriba solo va el logo. Vacío = el nombre de la tienda." />
+					<Campo etiqueta="Texto" nombre="descripcion" tipo="area" valor={cabecera.descripcion} maxlength="200" rows="3" placeholder="Ropa para mujer. Envíos a todo el país." ayuda="Una o dos líneas debajo del logo. Opcional: vacío = no se muestra nada." />
+					<button class="btn btn-primario"><Save class="size-4" aria-hidden="true" />Guardar</button>
+				</form>
+			</Tarjeta>
+		</div>
+	</div>
+
+	{[
+		['alta-link', 'Nuevo link', false, altaFallida],
+		['editar-link', 'Editar link', true, false],
+	].map(([id, titulo, edicion, abrir]) => (
+		<dialog id={id as string} data-abrir={abrir ? '' : undefined} class={dialogo} aria-labelledby={`${id}-titulo`}>
+			<div class="space-y-4 p-5 sm:p-6">
+				<div class="flex items-center justify-between gap-3">
+					<h2 id={`${id}-titulo`} class="text-base font-medium text-gray-800">{titulo}</h2>
+					<button type="button" data-cerrar class="btn-icono" title="Cerrar" aria-label="Cerrar"><X class="size-5" aria-hidden="true" /></button>
+				</div>
+				<form method="post" class="space-y-4" autocomplete="off">
+					{edicion && <input type="hidden" name="id" />}
+					<Campo etiqueta="Ícono" nombre="icono" tipo="select" data-icono>
+						{ICONOS.map(([k, n, ej]) => <option value={k} data-ejemplo={ej} selected={k === 'personalizado'}>{n}</option>)}
+					</Campo>
+					<Campo etiqueta="Título del botón" nombre="titulo" required maxlength="60" placeholder="Seguinos en Instagram" />
+					<Campo etiqueta="Dirección" nombre="url" required maxlength="500" placeholder="https://…" ayuda="Un link https, un email o un teléfono. Con WhatsApp alcanza con el número, con código de país." />
+					<label class="flex cursor-pointer items-center gap-3 text-sm font-medium text-gray-700 select-none">
+						<input type="checkbox" name="activo" checked class="size-4 rounded border-gray-300" />
+						Mostrar en la página
+					</label>
+					<button class="btn btn-primario"><Save class="size-4" aria-hidden="true" />Guardar</button>
+				</form>
+				{edicion && (
+					<form method="post" class="border-t border-gray-100 pt-4">
+						<input type="hidden" name="accion" value="borrar" />
+						<input type="hidden" name="id" />
+						<details class="group">
+							<summary class="btn btn-peligro-suave group-open:hidden"><Trash2 class="size-4" aria-hidden="true" />Eliminar este link</summary>
+							<button class="btn btn-peligro"><Trash2 class="size-4" aria-hidden="true" />Confirmar: se borra para siempre</button>
+						</details>
+					</form>
+				)}
+			</div>
+		</dialog>
+	))}
+</Panel>
+
+<script src="../../scripts/alta.ts"></script>
+<script src="../../scripts/fotos.ts"></script>
+<script src="../../scripts/links.ts"></script>

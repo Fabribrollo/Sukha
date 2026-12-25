@@ -1,5 +1,5 @@
 ---
-import { Bell, CreditCard, FileText, ImagePlus, Landmark, Megaphone, Save, Store, Timer, Trash2 } from '@lucide/astro';
+import { Bell, CreditCard, FileText, ImagePlus, Link2, Landmark, Megaphone, Save, Store, Timer, Trash2 } from '@lucide/astro';
 import Ayuda from '../../components/panel/Ayuda.astro';
 import Campo from '../../components/panel/Campo.astro';
 import BarraGuardado from '../../components/panel/BarraGuardado.astro';
@@ -127,6 +127,7 @@ const PESTANAS = [
   ...GRUPOS.filter((g) => g.id === 'tienda').map((g) => ({ id: g.id, nombre: g.corto, icono: g.icono })),
   { id: 'imagen', nombre: 'Logo', icono: ImagePlus },
   ...GRUPOS.filter((g) => g.id !== 'tienda').map((g) => ({ id: g.id, nombre: g.corto, icono: g.icono })),
+  { id: 'links', nombre: 'Links', icono: Link2, href: '/admin/links' },
   { id: 'textos', nombre: 'Textos', icono: FileText, href: '/admin/textos' },
 ];
 
