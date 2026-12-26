@@ -1,0 +1,9 @@
+---
+// Foto, nombre y «M · Blanco»: la primera columna de las listas de stock.
+import { foto } from '../../lib/panel';
+const { clave, nombre, detalle, tamano = 'h-[60px] w-12' } = Astro.props as { clave: string | null; nombre: string; detalle?: string; tamano?: string };
+---
+<span class="flex min-w-0 items-center gap-3.5 max-md:w-full">
+	{clave ? <img src={foto(clave)} alt="" loading="lazy" class:list={['foto-prenda rounded-[10px]', tamano]} /> : <span class:list={['foto-prenda rounded-[10px]', tamano]}></span>}
+	<span class="flex min-w-0 flex-col gap-[3px]"><span class="text-base leading-[1.2] font-bold">{nombre}</span>{detalle && <span class="text-sm leading-[1.2] font-medium text-gray-500">{detalle}</span>}</span>
+</span>

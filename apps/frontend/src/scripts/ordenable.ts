@@ -7,12 +7,14 @@ import Sortable from 'sortablejs';
 type Opciones = { asa: string; guardar: (ids: number[]) => Promise<void> };
 
 export function ordenable(lista: HTMLElement, { asa, guardar }: Opciones) {
-  const ids = () => [...lista.children].map((h) => (h as HTMLElement).dataset.id!);
+  // Lo que no lleva data-id (el botón «Agregar» del final) queda fijo.
+  const ids = () => [...lista.children].filter((h) => (h as HTMLElement).dataset.id).map((h) => (h as HTMLElement).dataset.id!);
   lista.dataset.ordenable = '';
   // Las imágenes se arrastran con su elemento, no solas.
   for (const img of lista.querySelectorAll('img')) img.draggable = false;
 
   Sortable.create(lista, {
+    draggable: '[data-id]',
     animation: 200,
     easing: 'cubic-bezier(0.2, 0, 0, 1)',
     // Lo que tiene una acción propia (interruptores, lápiz, borrar, links) no arranca el arrastre.
@@ -44,7 +46,7 @@ export function ordenable(lista: HTMLElement, { asa, guardar }: Opciones) {
     if (!atras && !adelante) return;
     e.preventDefault();
     const otro = atras ? item.previousElementSibling : item.nextElementSibling;
-    if (!otro) return;
+    if (!(otro as HTMLElement | null)?.dataset.id) return;
     const antes = ids();
     if (atras) lista.insertBefore(item, otro);
     else lista.insertBefore(otro, item);

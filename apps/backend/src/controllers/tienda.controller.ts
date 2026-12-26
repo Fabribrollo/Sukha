@@ -6,13 +6,14 @@ import { procesarCola } from '../services/emails.service';
 import { opcionesDeEnvio } from '../services/envios.service';
 import { crearPreferencia, firmaValida, procesarPago } from '../services/pagos.service';
 import { buscarToken, cargarPedido, cotizar, crearPedido, opcionesParaCarrito, seguimiento, vistaSeguimiento } from '../services/pedidos.service';
+import { linksPublicos } from '../services/links.service';
 import { cabeceraResuelta } from '../services/cabecera.service';
 import { leerPortadas, resolverPortada } from '../services/portada-secciones.service';
 import { sesionVigente } from '../services/auth.service';
 import { getCookie } from 'hono/cookie';
 import { crearSolicitud, darDeBaja, suscribir } from '../services/postventa.service';
 import { buscarCalles, buscarLocalidades } from '../services/georef.service';
-import { buscarRedireccion } from '../services/redirecciones.service';
+import { seguirRedireccion } from '../services/redirecciones.service';
 import { guardarCarrito, itemsDeCarrito } from '../services/carritos.service';
 import { alertar, avisarStockBajo } from '../services/alertas.service';
 import { ErrorApp } from '../utils/errores';
@@ -77,6 +78,9 @@ export async function cabecera(c: C) {
   if (pidioBorrador) r.headers.set('cache-control', 'no-store');
   return r;
 }
+
+// Página /links: cabecera y botones activos, en orden.
+export const links = async (c: C) => c.json(await linksPublicos(conectar(c.env), c.env.DB));
 
 // Portada: secciones en orden, con sus productos, categorías y banners ya resueltos. Con `?borrador=1` y sesión de admin, la
 // vista previa del borrador; sin sesión se ignora y sale la portada publicada.
@@ -255,7 +259,7 @@ export async function webhookMercadoPago(c: C) {
 // La tienda pregunta acá solo cuando una dirección da 404: si hay una redirección, a dónde mandar.
 export async function redireccion(c: C) {
   const ruta = (c.req.query('ruta') ?? '').slice(0, 300);
-  const fila = ruta.startsWith('/') ? await buscarRedireccion(conectar(c.env), ruta.length > 1 ? ruta.replace(/[/]+$/, '') : ruta) : null;
+  const fila = ruta.startsWith('/') ? await seguirRedireccion(conectar(c.env), ruta.length > 1 ? ruta.replace(/[/]+$/, '') : ruta) : null;
   if (!fila) return c.json({ error: 'Sin redirección.' }, 404);
   return c.json(fila, 200, { 'cache-control': 'public, max-age=300' });
 }

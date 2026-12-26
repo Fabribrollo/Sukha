@@ -1,0 +1,10 @@
+---
+const { pagina, hayMas, antes = 'Más nuevas', despues = 'Más viejas' } = Astro.props as { pagina: number; hayMas: boolean; antes?: string; despues?: string };
+const con = (n: number) => { const s = new URLSearchParams(Astro.url.searchParams); s.set('pagina', String(n)); return `?${s}`; };
+---
+{(pagina > 1 || hayMas) && (
+	<nav aria-label="Páginas" class="flex justify-center gap-2.5">
+		{pagina > 1 && <a href={con(pagina - 1)} class="btn btn-secundario">{antes}</a>}
+		{hayMas && <a href={con(pagina + 1)} class="btn btn-secundario">{despues}</a>}
+	</nav>
+)}

@@ -2,6 +2,7 @@
 // tocar una entrada del menú la selecciona y acá se muestran sus campos; elegirla en la lista abre su desplegable en la vista previa.
 // Todo cambio se guarda solo en el borrador (PUT /api/admin/cabecera/borrador) y la vista previa se recarga; publicar es un botón aparte.
 // Mismo esquema que scripts/portada.ts. Los datos vienen de la página en #datos-cabecera.
+import { alElegirTipo } from './agregar-tipo';
 import { confirmar } from './dialogo-panel';
 import { ordenable } from './ordenable';
 import { recortar } from './recorte';
@@ -47,10 +48,11 @@ const hijasDe = (slug: string) => {
 };
 const nombreDe = (e: Entrada) => (e.tipo === 'categoria' ? e.texto || cats.find((c) => c.slug === e.slug)?.nombre || e.slug : e.texto || (e.tipo === 'colecciones' ? 'Colecciones' : 'Sin texto'));
 const detalle = (e: Entrada) => {
-  const donde = e.dispositivo === 'escritorio' ? ' · solo escritorio' : e.dispositivo === 'celular' ? ' · solo celular' : '';
-  if (e.tipo === 'enlace') return `Enlace${donde}`;
-  if (e.tipo === 'colecciones') return `Panel de colecciones${donde}`;
-  return `${hijasDe(e.slug).length ? 'Categoría con panel' : 'Categoría'}${donde}`;
+  const donde = e.dispositivo === 'escritorio' ? ' · solo en la compu' : e.dispositivo === 'celular' ? ' · solo en el celular' : '';
+  if (e.tipo === 'enlace') return donde.slice(3);
+  if (e.tipo === 'colecciones') return `${(e.colecciones.length || cols.length) === 1 ? '1 colección' : `${e.colecciones.length || cols.length} colecciones`}${donde}`;
+  const n = e.subcategorias.length || hijasDe(e.slug).length;
+  return n ? `${n} ${n === 1 ? 'subcategoría' : 'subcategorías'}${donde}` : donde.slice(3);
 };
 
 // Opciones de «a dónde lleva» de las tarjetas y enlaces.
@@ -94,6 +96,7 @@ q('[data-rehacer]').addEventListener('click', () => viajar(futuro, pasado));
 // ───────────── Guardado automático ─────────────
 let temporizador: ReturnType<typeof setTimeout> | undefined;
 let pendiente = false;
+let enCurso: Promise<void> | undefined; // el último guardado: descartar lo espera, para que no vuelva a crear el borrador
 async function pedir(metodo: string, ruta: string, cuerpo?: unknown) {
   const r = await fetch(`/api/admin/cabecera${ruta}`, { method: metodo, headers: { 'content-type': 'application/json' }, body: cuerpo ? JSON.stringify(cuerpo) : undefined });
   if (!r.ok) throw new Error(await mensajeDeError(r, 'No se pudo guardar.'));
@@ -101,7 +104,7 @@ async function pedir(metodo: string, ruta: string, cuerpo?: unknown) {
 async function guardar() {
   clearTimeout(temporizador);
   pendiente = false;
-  await pedir('PUT', '/borrador', menu);
+  await (enCurso = pedir('PUT', '/borrador', menu));
   hayBorrador = true;
   estados();
 }
@@ -202,7 +205,7 @@ function dibujarLista() {
     fila.setAttribute('aria-selected', String(e.id === elegida));
     q('[data-nombre]', fila).textContent = nombreDe(e);
     q('[data-detalle]', fila).textContent = detalle(e);
-    fila.classList.toggle('opacity-60', !e.visible);
+    fila.classList.toggle('text-gray-500', !e.visible);
     q('[data-ojo-abierto]', fila).toggleAttribute('hidden', !e.visible);
     q('[data-ojo-cerrado]', fila).toggleAttribute('hidden', e.visible);
     lista.append(fila);
@@ -240,8 +243,7 @@ const NUEVAS: Record<string, () => Entrada> = {
   categoria: () => ({ id: idNuevo(), visible: true, dispositivo: 'todos', tipo: 'categoria', slug: principales()[0]?.slug ?? '', texto: '', subcategorias: [], tarjetas: [] }),
   colecciones: () => ({ id: idNuevo(), visible: true, dispositivo: 'todos', tipo: 'colecciones', texto: 'Colecciones', colecciones: [], imagenes: {} }),
 };
-q('[data-agregar]').addEventListener('click', () => {
-  const tipo = q<HTMLSelectElement>('[data-tipo-nueva]').value;
+alElegirTipo((tipo) => {
   if (menu.items.length >= 14) return avisar('Máximo 14 entradas.', true);
   if (tipo === 'colecciones' && menu.items.some((e) => e.tipo === 'colecciones')) return avisar('Ya hay un panel de colecciones.', true);
   if (tipo === 'categoria' && !principales().length) return avisar('Todavía no hay categorías.', true);
@@ -264,9 +266,9 @@ const iconBtn = (accion: string, d: string, titulo: string, extra = '') => `<but
 
 function fotoCampo(clave: string, ruta: string, vacio = 'Sin foto propia') {
   return `<div class="flex items-center gap-2">
-    <div class="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-dashed border-gray-300 bg-gray-50 text-gray-400">${clave ? `<img src="${foto(clave)}" alt="" class="size-full object-cover">` : svg(ICONO.foto)}</div>
+    <div class="flex h-[108px] w-[84px] shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#e7e4dd] text-gray-500">${clave ? `<img src="${foto(clave)}" alt="" class="size-full object-cover">` : svg(ICONO.foto)}</div>
     <div class="space-y-1">
-      <label class="btn btn-secundario cursor-pointer"><span>${clave ? 'Cambiar foto' : 'Subir foto'}</span><input type="file" accept="image/*" class="sr-only" data-subir="${ruta}"></label>
+      <label class="btn cursor-pointer bg-white hover:bg-gray-50"><span>${clave ? 'Cambiar foto' : 'Subir foto'}</span><input type="file" accept="image/*" class="sr-only" data-subir="${ruta}"></label>
       ${clave ? `<button type="button" class="btn btn-peligro-suave" data-a="quitar-foto" data-ruta="${ruta}">Quitar foto</button>` : `<p class="text-theme-xs text-gray-500">${vacio}</p>`}
     </div></div>`;
 }
@@ -274,15 +276,15 @@ function fotoCampo(clave: string, ruta: string, vacio = 'Sin foto propia') {
 function tarjetasHtml(l: Tarjeta[], base: string) {
   const filas = l
     .map(
-      (t, i) => `<div class="space-y-2 rounded-lg border border-gray-200 p-3">
-      <div class="flex items-center justify-between"><span class="text-theme-sm font-medium text-gray-700">Tarjeta ${i + 1}</span>${iconBtn('quitar-tarjeta', ICONO.borrar, 'Quitar tarjeta', `data-ruta="${base}.${i}"`)}</div>
-      <label class="block"><span class="etiqueta">A dónde lleva</span><input class="campo" list="rutas" data-c="${base}.${i}.enlace" value="${esc(t.enlace)}" placeholder="/categoria/vestidos"></label>
+      (t, i) => `<div class="space-y-3 rounded-2xl bg-gray-100 p-4">
+      <div class="flex items-center justify-between"><span class="text-[15px] font-bold">Foto ${i + 1}</span>${iconBtn('quitar-tarjeta', ICONO.borrar, 'Quitar foto y link', `data-ruta="${base}.${i}"`)}</div>
+      <label class="block"><span class="etiqueta">Lleva a</span><input class="campo" list="rutas" data-c="${base}.${i}.enlace" value="${esc(t.enlace)}" placeholder="/categoria/vestidos"></label>
       <label class="block"><span class="etiqueta">Título</span><input class="campo" maxlength="40" data-c="${base}.${i}.titulo" value="${esc(t.titulo)}" placeholder="El nombre del destino"></label>
       ${fotoCampo(t.imagen, `${base}.${i}.imagen`, 'Usa la foto del destino, si tiene.')}
     </div>`,
     )
     .join('');
-  return `${filas}${l.length < 2 ? `<button type="button" class="btn btn-secundario" data-a="mas-tarjeta" data-ruta="${base}">+ Agregar tarjeta</button>` : ''}`;
+  return `${filas}${l.length < 2 ? `<button type="button" class="btn btn-secundario w-full" data-a="mas-tarjeta" data-ruta="${base}">+ Agregar foto</button>` : ''}`;
 }
 
 // Orden en que se muestra una lista elegible: primero lo tildado (en su orden) y después el resto; sin nada guardado, todo.
@@ -292,34 +294,32 @@ function ordenDe(e: any, campo: 'subcategorias' | 'colecciones'): string[] {
   return elegidas.length ? [...elegidas, ...todas.filter((s) => !elegidas.includes(s))] : todas;
 }
 
+// Una lista elegible: cada una con su asa y su ×, y abajo «Agregar» con las que no están.
+const X = '<path d="M18 6 6 18M6 6l12 12"/>';
+function elegibles(tipo: 'sub' | 'col', campo: string, orden: { slug: string; nombre: string; oculta?: boolean }[], elegidas: string[], abajo: (slug: string) => string = () => '') {
+  const puestas = orden.filter((x) => !elegidas.length || elegidas.includes(x.slug));
+  const faltan = orden.filter((x) => !puestas.includes(x));
+  return `<ul data-orden="${campo}">${puestas
+    .map((x, k) => `<li data-id="${k}" class="border-b border-gray-300 py-1"><div class="flex min-h-11 items-center gap-2">${asa(x.nombre)}<span class="min-w-0 flex-1 truncate font-semibold">${esc(x.nombre)}${x.oculta ? ' <span class="text-sm font-medium text-gray-500">(oculta)</span>' : ''}</span>${puestas.length > 1 ? `<button type="button" data-${tipo}="${x.slug}" class="flex size-10 flex-none cursor-pointer items-center justify-center rounded-xl bg-gray-100 text-gray-500 hover:bg-[#ebe8e2] hover:text-gray-900" title="Sacar ${esc(x.nombre)}" aria-label="Sacar ${esc(x.nombre)}">${svg(X)}</button>` : ''}</div>${abajo(x.slug)}</li>`)
+    .join('')}</ul>${faltan.length ? `<select data-${tipo}-mas class="btn btn-secundario mt-3 w-full appearance-none bg-none text-center" aria-label="Agregar"><option value="">+ Agregar</option>${faltan.map((x) => `<option value="${x.slug}">${esc(x.nombre)}</option>`).join('')}</select>` : ''}`;
+}
+
 function cuerpo(e: Entrada, i: number) {
   const b = `items.${i}`;
   if (e.tipo === 'enlace')
-    return `<label class="block"><span class="etiqueta">Texto</span><input class="campo" maxlength="30" data-c="${b}.texto" value="${esc(e.texto)}"></label>
-      <label class="block"><span class="etiqueta">A dónde lleva</span><input class="campo" list="rutas" data-c="${b}.enlace" value="${esc(e.enlace)}" placeholder="/ofertas"></label>`;
+    return `<label class="block"><span class="etiqueta">Nombre en el menú</span><input class="campo text-lg! font-bold" maxlength="30" data-c="${b}.texto" value="${esc(e.texto)}"></label>
+      <label class="block"><span class="etiqueta">Lleva a</span><input class="campo" list="rutas" data-c="${b}.enlace" value="${esc(e.enlace)}" placeholder="/ofertas"></label>`;
   if (e.tipo === 'categoria') {
     const todas = hijasDe(e.slug);
     const orden = ordenDe(e, 'subcategorias').map((s) => todas.find((h) => h.slug === s)!);
-    const filas = orden
-      .map((h, k) => {
-        const marcada = !e.subcategorias.length || e.subcategorias.includes(h.slug);
-        return `<li data-id="${k}" class="flex items-center gap-2 py-1">${asa(h.nombre)}<input type="checkbox" class="size-4" data-sub="${i}" value="${h.slug}" ${marcada ? 'checked' : ''} aria-label="Mostrar ${esc(h.nombre)}"><span class="min-w-0 flex-1 truncate text-sm">${esc(h.nombre)}${h.activa !== 1 ? ' <span class="text-theme-xs text-gray-400">(oculta)</span>' : ''}</span></li>`;
-      })
-      .join('');
-    return `<label class="block"><span class="etiqueta">Categoría</span><select class="campo pr-10" data-c="${b}.slug">${principales().map((p) => `<option value="${p.slug}" ${p.slug === e.slug ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select></label>
-      <label class="block"><span class="etiqueta">Texto en el menú</span><input class="campo" maxlength="30" data-c="${b}.texto" value="${esc(e.texto)}" placeholder="El nombre de la categoría"></label>
-      <div><p class="etiqueta">Subcategorías del desplegable</p>${todas.length ? `<ul data-orden="subcategorias" class="divide-y divide-gray-100 rounded-lg border border-gray-200 px-3">${filas}</ul><p class="text-theme-xs mt-1 text-gray-500">Tildá las que se ven y ordenalas arrastrando. Sin subcategorías no hay desplegable: el menú lleva directo a la categoría.</p>` : '<p class="text-theme-sm text-gray-500">Esta categoría no tiene subcategorías, así que el menú lleva directo a ella.</p>'}</div>
-      ${todas.length ? `<div><p class="etiqueta">Tarjetas con foto del desplegable</p><div class="space-y-3">${tarjetasHtml(e.tarjetas, `${b}.tarjetas`)}</div>${e.tarjetas.length ? '' : '<p class="text-theme-xs mt-1 text-gray-500">Sin tarjetas propias se usan las dos primeras subcategorías con foto.</p>'}</div>` : ''}`;
+    return `<label class="block"><span class="etiqueta">Nombre en el menú</span><input class="campo text-lg! font-bold" maxlength="30" data-c="${b}.texto" value="${esc(e.texto)}" placeholder="${esc(cats.find((c) => c.slug === e.slug)?.nombre ?? '')}"></label>
+      <label class="block"><span class="etiqueta">Lleva a</span><select class="campo pr-10 font-semibold" data-c="${b}.slug">${principales().map((p) => `<option value="${p.slug}" ${p.slug === e.slug ? 'selected' : ''}>Categoría ${esc(p.nombre)}</option>`).join('')}</select></label>
+      ${todas.length ? `<div><p class="etiqueta">Subcategorías</p>${elegibles('sub', 'subcategorias', orden.map((h) => ({ ...h, oculta: h.activa !== 1 })), e.subcategorias)}</div>
+      <div><p class="etiqueta">Fotos</p><div class="space-y-3">${tarjetasHtml(e.tarjetas, `${b}.tarjetas`)}</div>${e.tarjetas.length ? '' : '<p class="mt-2 text-sm font-medium text-gray-500">Ahora se usan las de las dos primeras subcategorías con foto.</p>'}</div>` : ''}`;
   }
   const orden = ordenDe(e, 'colecciones').map((s) => cols.find((c) => c.slug === s)!);
-  const filas = orden
-    .map((c, k) => {
-      const marcada = !e.colecciones.length || e.colecciones.includes(c.slug);
-      return `<li data-id="${k}" class="space-y-2 py-2"><div class="flex items-center gap-2">${asa(c.nombre)}<input type="checkbox" class="size-4" data-col="${i}" value="${c.slug}" ${marcada ? 'checked' : ''} aria-label="Mostrar ${esc(c.nombre)}"><span class="min-w-0 flex-1 truncate text-sm">${esc(c.nombre)}</span></div>${fotoCampo(e.imagenes[c.slug] ?? '', `${b}.imagenes.${c.slug}`, 'Usa la foto de su primer producto.')}</li>`;
-    })
-    .join('');
-  return `<label class="block"><span class="etiqueta">Texto en el menú</span><input class="campo" maxlength="30" data-c="${b}.texto" value="${esc(e.texto)}"></label>
-    <div><p class="etiqueta">Colecciones del desplegable (hasta 8 se muestran)</p>${cols.length ? `<ul data-orden="colecciones" class="divide-y divide-gray-100 rounded-lg border border-gray-200 px-3">${filas}</ul>` : '<p class="text-theme-sm text-gray-500">Todavía no hay colecciones.</p>'}</div>`;
+  return `<label class="block"><span class="etiqueta">Nombre en el menú</span><input class="campo text-lg! font-bold" maxlength="30" data-c="${b}.texto" value="${esc(e.texto)}"></label>
+    <div><p class="etiqueta">Colecciones (se muestran hasta 8)</p>${cols.length ? elegibles('col', 'colecciones', orden, e.colecciones, (slug) => fotoCampo(e.imagenes[slug] ?? '', `${b}.imagenes.${slug}`, 'Usa la foto de su primer producto.')) : '<p class="text-[15px] font-medium text-gray-500">Todavía no hay colecciones.</p>'}</div>`;
 }
 
 const actual = () => menu.items.find((e) => e.id === elegida);
@@ -327,7 +327,8 @@ function dibujarPanel() {
   const e = actual();
   const i = e ? menu.items.indexOf(e) : -1;
   const movil = elegida === 'movil';
-  editor.toggleAttribute('data-sel', Boolean(e) || movil);
+  q('[data-panel]').hidden = !e && !movil;
+  q('[data-sin-seleccion]').hidden = Boolean(e) || movil;
   q('[data-pie]').hidden = movil;
   if (!e && !movil) return;
   if (movil) {
@@ -350,8 +351,7 @@ function activarOrden() {
         const e = actual() as any;
         const campo = ul.dataset.orden as 'subcategorias' | 'colecciones';
         const orden = ordenDe(e, campo);
-        const marcadas: string[] = e[campo].length ? e[campo] : orden;
-        cambio(`${e.id}:orden-${campo}`, () => (e[campo] = idx.map((n) => orden[n]).filter((s) => marcadas.includes(s))), true);
+        cambio(`${e.id}:orden-${campo}`, () => (e[campo] = idx.map((n) => orden[n])), true);
       },
     });
 }
@@ -396,6 +396,15 @@ async function subir(ruta: string, original?: File) {
   }
 }
 
+// Sacar una subcategoría o colección del desplegable. Sin nada guardado se muestran todas, y la última no se puede sacar.
+campos.addEventListener('click', (ev) => {
+  const b = (ev.target as HTMLElement).closest<HTMLElement>('button[data-sub], button[data-col]');
+  if (!b) return;
+  const e = actual() as any;
+  const campo = b.dataset.sub !== undefined ? 'subcategorias' : 'colecciones';
+  const slug = b.dataset.sub ?? b.dataset.col;
+  cambio(`${e.id}:${campo}`, () => (e[campo] = (e[campo].length ? ordenDe(e, campo).filter((s) => e[campo].includes(s)) : ordenDe(e, campo)).filter((s: string) => s !== slug)), true);
+});
 campos.addEventListener('click', async (ev) => {
   const b = (ev.target as HTMLElement).closest<HTMLElement>('[data-a]');
   if (!b) return;
@@ -414,15 +423,10 @@ campos.addEventListener('click', async (ev) => {
 campos.addEventListener('change', (ev) => {
   const t = ev.target as HTMLInputElement;
   if (t.dataset.subir) return void subir(t.dataset.subir, t.files?.[0]);
-  const k = t.dataset.sub ?? t.dataset.col;
-  if (k !== undefined) {
+  const mas = 'subMas' in t.dataset ? 'subcategorias' : 'colMas' in t.dataset ? 'colecciones' : null;
+  if (mas && t.value) {
     const e = actual() as any;
-    const campo = t.dataset.sub !== undefined ? 'subcategorias' : 'colecciones';
-    const todas: string[] = campo === 'subcategorias' ? hijasDe(e.slug).map((h) => h.slug) : cols.map((c) => c.slug);
-    const actuales: string[] = e[campo].length ? e[campo] : todas;
-    const nuevas = t.checked ? [...actuales.filter((s) => s !== t.value), t.value] : actuales.filter((s) => s !== t.value);
-    // Sin ninguna tildada no se muestra nada de esta lista: se vuelve a "todas" para no dejar un desplegable vacío.
-    cambio(`${e.id}:${campo}`, () => (e[campo] = nuevas.length === todas.length ? todas.filter((s) => nuevas.includes(s)) : nuevas), true);
+    cambio(`${e.id}:${mas}`, () => (e[mas] = [...e[mas], t.value]), true);
   } else if (t.dataset.c && t.tagName === 'SELECT') aplicarCampo(t, true);
 });
 campos.addEventListener('input', (ev) => {
@@ -464,6 +468,9 @@ q('[data-publicar]').addEventListener('click', async () => {
 q('[data-descartar]').addEventListener('click', async () => {
   if (!(await confirmar('¿Descartar los cambios sin publicar? Vuelve al menú publicado.'))) return;
   await conAviso(async () => {
+    clearTimeout(temporizador);
+    pendiente = false;
+    await enCurso?.catch(() => {});
     await pedir('DELETE', '/borrador');
     location.reload();
   }, 'Cambios descartados.')();

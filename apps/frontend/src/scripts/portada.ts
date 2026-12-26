@@ -1,3 +1,4 @@
+import { alElegirTipo } from './agregar-tipo';
 import { confirmar, pedirTexto } from './dialogo-panel';
 // Editor visual de la portada. La portada real se ve en un iframe (/?vista-previa=1&editor=1, con el script public/editor-portada.js):
 // al tocar una sección avisa por mensaje y acá se muestran sus campos. Todo cambio se guarda solo en el borrador y la vista previa
@@ -40,7 +41,9 @@ const avisar = (t: string, error = false) => {
   mensaje.classList.toggle('text-gray-500', !error);
 };
 
-const NOMBRES: Record<string, string> = { banda: 'Banda de color', hero: 'Hero Moda real', campana: 'Campaña', coleccion: 'Colección destacada', columnas: 'Columnas de texto', local: 'El local', carrusel: 'Banners', categorias: 'Categorías', productos: 'Productos', beneficios: 'Beneficios', texto: 'Texto', newsletter: 'Newsletter', separador: 'Separador' };
+const NOMBRES: Record<string, string> = { banda: 'Banda de color', hero: 'Foto principal', campana: 'Campaña', coleccion: 'Colección destacada', columnas: 'Información', local: 'El local', carrusel: 'Banners', categorias: 'Categorías', productos: 'Productos', beneficios: 'Beneficios', texto: 'Texto', newsletter: 'Newsletter', separador: 'Separador' };
+// La foto principal y la información no usan su título como nombre: ahí el título es parte de lo que se ve.
+const nombreDe = (s: Seccion) => (s.tipo !== 'hero' && s.titulo) || NOMBRES[s.tipo];
 const FUENTES: Record<string, string> = { destacados: 'Destacados', nuevos: 'Nuevos ingresos', ofertas: 'Ofertas', coleccion: 'Una colección', categoria: 'Una categoría', seleccion: 'Elegidos a mano' };
 const SIN_CAMPOS = ['beneficios', 'newsletter', 'separador'];
 const id = () => Math.random().toString(36).slice(2, 10).padEnd(8, 'x');
@@ -108,6 +111,7 @@ q('[data-rehacer]').addEventListener('click', () => viajar(futuro, pasado));
 // ───────────── Guardado automático ─────────────
 let temporizador: ReturnType<typeof setTimeout> | undefined;
 let pendiente = false;
+let enCurso: Promise<void> | undefined; // el último guardado: descartar lo espera, para que no vuelva a crear el borrador
 async function pedir(metodo: string, ruta: string, cuerpo?: unknown) {
   const r = await fetch(`/api/admin/portada${ruta}`, { method: metodo, headers: { 'content-type': 'application/json' }, body: cuerpo ? JSON.stringify(cuerpo) : undefined });
   if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? 'No se pudo guardar.');
@@ -115,7 +119,7 @@ async function pedir(metodo: string, ruta: string, cuerpo?: unknown) {
 async function guardar() {
   clearTimeout(temporizador);
   pendiente = false;
-  await pedir('PUT', '/borrador', { version: 1, secciones });
+  await (enCurso = pedir('PUT', '/borrador', { version: 1, secciones }));
   hayBorrador = true;
   estados();
 }
@@ -223,9 +227,11 @@ function dibujarLista() {
     const fila = molde.content.firstElementChild!.cloneNode(true) as HTMLElement;
     fila.dataset.id = s.id;
     fila.setAttribute('aria-selected', String(s.id === elegida));
-    q('[data-nombre]', fila).textContent = `${NOMBRES[s.tipo]}${s.titulo ? ` · ${s.titulo}` : ''}`;
-    q('[data-detalle]', fila).textContent = detalle(s);
-    fila.classList.toggle('opacity-60', !s.visible);
+    q('[data-nombre]', fila).textContent = nombreDe(s);
+    fila.title = [NOMBRES[s.tipo], detalle(s)].filter(Boolean).join(' · ');
+    q('[data-detalle]', fila).textContent = s.dispositivo === 'escritorio' ? 'Solo en la compu' : s.dispositivo === 'celular' ? 'Solo en el celular' : '';
+    q('[data-icono]', fila).append(document.querySelector(`[data-tipo="${s.tipo}"] svg`)?.cloneNode(true) ?? '');
+    fila.classList.toggle('text-gray-500', !s.visible);
     q('[data-ojo-abierto]', fila).toggleAttribute('hidden', !s.visible);
     q('[data-ojo-cerrado]', fila).toggleAttribute('hidden', s.visible);
     lista.append(fila);
@@ -257,10 +263,10 @@ ordenable(lista, {
     despues();
   },
 });
-q('[data-agregar]').addEventListener('click', () => {
+alElegirTipo((tipo) => {
   if (secciones.length >= 20) return avisar('Máximo 20 secciones.', true);
   antesDeCambiar('agregar');
-  const nueva = NUEVAS[q<HTMLSelectElement>('[data-tipo-nueva]').value]();
+  const nueva = NUEVAS[tipo]();
   secciones.push(nueva);
   elegida = nueva.id;
   despues(true);
@@ -269,10 +275,11 @@ q('[data-agregar]').addEventListener('click', () => {
 // ───────────── Panel de la sección elegida ─────────────
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const campo = (etiqueta: string, html: string) => `<label class="block"><span class="etiqueta">${etiqueta}</span>${html}</label>`;
-const marca = (nombre: string, texto: string, marcada: boolean) => `<label class="flex cursor-pointer items-center gap-2 text-sm text-gray-700 select-none"><input type="checkbox" name="${nombre}" ${marcada ? 'checked' : ''} class="text-brand-500 size-4 rounded border-gray-300" />${texto}</label>`;
+const marca = (nombre: string, texto: string, marcada: boolean) => `<label class="flex cursor-pointer items-center gap-2 text-sm text-gray-700 select-none"><input type="checkbox" name="${nombre}" ${marcada ? 'checked' : ''} class="casilla" />${texto}</label>`;
 const opcion = (v: string | number, t: string, sel = false) => `<option value="${esc(String(v))}" ${sel ? 'selected' : ''}>${esc(t)}</option>`;
 const selector = (nombre: string, etiqueta: string, opts: string, extra = '') => campo(etiqueta, `<select name="${nombre}" data-combo ${extra} class="campo">${opts}</select>`);
 const icono = {
+  foto: '<svg class="size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 5h6M19 2v6M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></svg>',
   x: '<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>',
 };
 // Color del texto de la campaña sobre la foto: dos botones, como un interruptor.
@@ -291,9 +298,10 @@ const chip = (valor: string, texto: string, extra = '') => `<li data-chip="${esc
 
 function dibujarPanel() {
   const s = secciones.find((x) => x.id === elegida);
-  editor.toggleAttribute('data-sel', Boolean(s));
+  q('[data-panel]').hidden = !s;
+  q('[data-sin-seleccion]').hidden = Boolean(s);
   if (!s) return;
-  q('[data-titulo]').textContent = `${NOMBRES[s.tipo]}${s.titulo ? ` · ${s.titulo}` : ''}`;
+  q('[data-titulo]').textContent = nombreDe(s);
   q('[data-visible-panel] span').textContent = s.visible ? 'Ocultar' : 'Mostrar';
   let html = '';
   if (s.tipo === 'categorias') {
@@ -345,23 +353,23 @@ function dibujarPanel() {
     const tarjetaLook = (l: Look, i: number) => `<div class="space-y-2 rounded-lg bg-gray-50 p-3"><p class="text-theme-xs font-medium text-gray-500">Look ${i + 1}</p>${l.imagen ? `<img src="/api/imagenes/${esc(l.imagen)}/mediano.webp" alt="" class="h-32 rounded-lg bg-white object-contain" />` : ''}<label class="btn btn-secundario cursor-pointer">${l.imagen ? 'Cambiar foto' : 'Subir foto'}<input type="file" accept="image/*" data-lk="${i}" data-lf="foto" class="sr-only" /></label>${campo('Descripción de la foto', `<input data-lk="${i}" data-lf="descripcion" value="${esc(l.descripcion)}" maxlength="120" class="campo" />`)}${campo('Categoría que se muestra abajo', `<input data-lk="${i}" data-lf="categoria" value="${esc(l.categoria)}" maxlength="40" placeholder="Vestidos" class="campo" />`)}${campo('Adónde lleva esa categoría', selectorEnlace(`enlaceLook${i}`, l.enlace, `data-lk="${i}" data-lf="enlace"`))}</div>`;
     html =
       entrada('titulo', 'Título grande', 40) +
-      `<div class="space-y-3 rounded-xl border border-gray-200 p-3"><p class="text-theme-xs font-medium text-gray-500">Looks (hasta 3). Con 3 rotan de a dos en la computadora. La foto va recortada, sin fondo.</p>${looks.map(tarjetaLook).join('')}<div class="flex gap-2">${looks.length < 3 ? '<button type="button" data-look-mas class="btn btn-secundario">Agregar look</button>' : ''}${looks.length > 1 ? '<button type="button" data-look-menos class="btn btn-peligro-suave">Quitar el último</button>' : ''}</div></div>` +
-      `<div class="space-y-3 rounded-xl border border-gray-200 p-3"><p class="text-theme-xs font-medium text-gray-500">Solo en el celular (la tapa)</p>${entrada('etiqueta', 'Texto chico de arriba', 40)}${entrada('producto', 'Línea de la prenda (ej. Vestido de fiesta · $ 130.000)', 60)}${entrada('boton', 'Texto del botón', 30)}${campo('Adónde lleva el botón', selectorEnlace('enlace', s.enlace ?? '', 'data-f="enlace"'))}</div>`;
+      `<div class="space-y-3 rounded-2xl bg-gray-100 p-4"><p class="text-theme-xs font-medium text-gray-500">Looks (hasta 3). Con 3 rotan de a dos en la computadora. La foto va recortada, sin fondo.</p>${looks.map(tarjetaLook).join('')}<div class="flex gap-2">${looks.length < 3 ? '<button type="button" data-look-mas class="btn btn-secundario">Agregar look</button>' : ''}${looks.length > 1 ? '<button type="button" data-look-menos class="btn btn-peligro-suave">Quitar el último</button>' : ''}</div></div>` +
+      `<div class="space-y-3 rounded-2xl bg-gray-100 p-4"><p class="text-theme-xs font-medium text-gray-500">Solo en el celular (la tapa)</p>${entrada('etiqueta', 'Texto chico de arriba', 40)}${entrada('producto', 'Línea de la prenda (ej. Vestido de fiesta · $ 130.000)', 60)}${entrada('boton', 'Botón', 30)}${campo('Adónde lleva el botón', selectorEnlace('enlace', s.enlace ?? '', 'data-f="enlace"'))}</div>`;
   } else if (s.tipo === 'campana' || s.tipo === 'coleccion' || s.tipo === 'local') {
     const txt = (nombre: string, etiqueta: string, max: number) => campo(etiqueta, `<input data-f="${nombre}" value="${esc(String((s as any)[nombre] ?? ''))}" maxlength="${max}" class="campo" />`);
     html =
-      `<div class="space-y-2"><span class="etiqueta">Foto</span>${s.imagen ? `<img src="/api/imagenes/${esc(s.imagen)}/grande.webp" alt="" class="aspect-video w-full rounded-lg bg-gray-100 object-cover" />` : ''}<div class="flex gap-2"><label class="btn btn-secundario cursor-pointer">${s.imagen ? 'Cambiar foto' : 'Subir foto'}<input type="file" name="foto" accept="image/*" class="sr-only" /></label>${s.imagen ? '<button type="button" data-quitar-foto class="btn btn-peligro-suave">Quitar</button>' : ''}</div></div>` +
+      `<div class="relative">${s.imagen ? `<img src="/api/imagenes/${esc(s.imagen)}/grande.webp" alt="" class="foto-prenda h-[170px] w-full rounded-2xl object-cover" />` : '<span class="foto-prenda block h-[170px] w-full rounded-2xl"></span>'}<div class="absolute bottom-2.5 left-2.5 flex gap-2"><label class="btn cursor-pointer bg-white hover:bg-gray-50">${icono.foto}${s.imagen ? 'Cambiar' : 'Subir foto'}<input type="file" name="foto" accept="image/*" class="sr-only" /></label>${s.imagen ? '<button type="button" data-quitar-foto class="btn bg-white text-error-600 hover:bg-gray-50">Quitar</button>' : ''}</div></div>` +
       (s.tipo === 'campana' ? tonos(s.tono ?? 'oscuro') : '') +
-      txt('etiqueta', 'Texto chico de arriba', 40) +
-      txt('titulo', 'Título', 80) +
+      txt('titulo', 'Título', 80).replace('class="campo"', 'class="campo text-lg! font-bold"') +
       (s.tipo === 'campana' ? '' : campo('Texto', `<textarea data-f="parrafo" rows="4" maxlength="300" class="campo h-auto py-3">${esc(s.parrafo ?? '')}</textarea>`)) +
-      txt('boton', s.tipo === 'local' ? 'Texto del enlace (ej. Cómo llegar)' : 'Texto del botón', 30) +
-      campo('Adónde lleva', selectorEnlace('enlace', s.enlace ?? '', 'data-f="enlace"')) +
-      (s.tipo === 'local' ? `<div class="space-y-3 rounded-xl border border-gray-200 p-3"><p class="text-theme-xs font-medium text-gray-500">Segundo botón (solo en el celular, ej. WhatsApp)</p>${txt('boton2', 'Texto del segundo botón', 30)}${campo('Adónde lleva', selectorEnlace('enlace2', s.enlace2 ?? '', 'data-f="enlace2"'))}</div>` + `<div class="space-y-3 rounded-xl border border-gray-200 p-3"><p class="text-theme-xs font-medium text-gray-500">Mapa (reemplaza a la foto). Pegá un link largo de Google Maps o cargá las coordenadas.</p>${campo('Link de Google Maps', '<input data-link-mapa placeholder="https://www.google.com/maps/place/…@-38.95,-68.05…" class="campo" />')}<div class="grid grid-cols-2 gap-2">${campo('Latitud', `<input data-f="lat" data-num inputmode="decimal" value="${s.lat ?? ''}" class="campo" />`)}${campo('Longitud', `<input data-f="lng" data-num inputmode="decimal" value="${s.lng ?? ''}" class="campo" />`)}</div>${campo('Zoom', `<select name="zoomMapa" class="campo">${[14, 15, 16, 17, 18].map((n) => opcion(n, `${n}${n === 14 ? ' (más lejos)' : n === 18 ? ' (más cerca)' : ''}`, (s.zoom ?? 16) === n)).join('')}</select>`)}${campo('Texto de la etiqueta', `<input data-f="etiquetaMapa" value="${esc(s.etiquetaMapa ?? '')}" maxlength="40" placeholder="Sukhä · Alberdi 129" class="campo" />`)}</div>` : '');
+      txt('boton', s.tipo === 'local' ? 'Texto del enlace (ej. Cómo llegar)' : 'Botón', 30) +
+      campo('Lleva a', selectorEnlace('enlace', s.enlace ?? '', 'data-f="enlace"')) +
+      txt('etiqueta', 'Texto chico de arriba', 40) +
+      (s.tipo === 'local' ? `<div class="space-y-3 rounded-2xl bg-gray-100 p-4"><p class="text-theme-xs font-medium text-gray-500">Segundo botón (solo en el celular, ej. WhatsApp)</p>${txt('boton2', 'Texto del segundo botón', 30)}${campo('Lleva a', selectorEnlace('enlace2', s.enlace2 ?? '', 'data-f="enlace2"'))}</div>` + `<div class="space-y-3 rounded-2xl bg-gray-100 p-4"><p class="text-theme-xs font-medium text-gray-500">Mapa (reemplaza a la foto). Pegá un link largo de Google Maps o cargá las coordenadas.</p>${campo('Link de Google Maps', '<input data-link-mapa placeholder="https://www.google.com/maps/place/…@-38.95,-68.05…" class="campo" />')}<div class="grid grid-cols-2 gap-2">${campo('Latitud', `<input data-f="lat" data-num inputmode="decimal" value="${s.lat ?? ''}" class="campo" />`)}${campo('Longitud', `<input data-f="lng" data-num inputmode="decimal" value="${s.lng ?? ''}" class="campo" />`)}</div>${campo('Zoom', `<select name="zoomMapa" class="campo">${[14, 15, 16, 17, 18].map((n) => opcion(n, `${n}${n === 14 ? ' (más lejos)' : n === 18 ? ' (más cerca)' : ''}`, (s.zoom ?? 16) === n)).join('')}</select>`)}${campo('Texto de la etiqueta', `<input data-f="etiquetaMapa" value="${esc(s.etiquetaMapa ?? '')}" maxlength="40" placeholder="Sukhä · Alberdi 129" class="campo" />`)}</div>` : '');
   } else if (s.tipo === 'columnas') {
     const n = s.items!.length;
     html =
-      s.items!.map((it, i) => `<div class="space-y-2 rounded-xl border border-gray-200 p-3"><p class="text-theme-xs font-medium text-gray-500">Columna ${i + 1}</p><input data-ci="${i}" data-cf="titulo" value="${esc(it.titulo)}" maxlength="40" placeholder="Título" aria-label="Título de la columna ${i + 1}" class="campo" /><textarea data-ci="${i}" data-cf="texto" rows="3" maxlength="200" placeholder="Texto" aria-label="Texto de la columna ${i + 1}" class="campo h-auto py-3">${esc(it.texto)}</textarea></div>`).join('') +
+      s.items!.map((it, i) => `<div class="space-y-2 rounded-2xl bg-gray-100 p-4"><p class="text-theme-xs font-medium text-gray-500">Columna ${i + 1}</p><input data-ci="${i}" data-cf="titulo" value="${esc(it.titulo)}" maxlength="40" placeholder="Título" aria-label="Título de la columna ${i + 1}" class="campo" /><textarea data-ci="${i}" data-cf="texto" rows="3" maxlength="200" placeholder="Texto" aria-label="Texto de la columna ${i + 1}" class="campo h-auto py-3">${esc(it.texto)}</textarea></div>`).join('') +
       `<div class="flex gap-2">${n < 3 ? '<button type="button" data-col-mas class="btn btn-secundario">Agregar columna</button>' : ''}${n > 1 ? '<button type="button" data-col-menos class="btn btn-peligro-suave">Quitar la última</button>' : ''}</div>`;
   } else if (s.tipo === 'texto') {
     html = campo('Título', `<input name="titulo" value="${esc(s.titulo ?? '')}" maxlength="80" class="campo" />`) + campo('Texto', `<textarea name="parrafo" rows="6" maxlength="600" class="campo h-auto py-3">${esc(s.parrafo ?? '')}</textarea>`);
@@ -560,13 +568,13 @@ async function mostrarBanners() {
     await cargarBanners();
     if (actual()?.tipo !== 'carrusel') return;
   }
-  const tarjeta = (b: Banner) => `<article data-id="${b.id}" data-banner="${b.id}" class="space-y-3 rounded-xl border border-gray-200 p-3 ${b.activo ? '' : 'opacity-70'}">
+  const tarjeta = (b: Banner) => `<article data-id="${b.id}" data-banner="${b.id}" class="space-y-3 rounded-2xl bg-gray-100 p-4 ${b.activo ? '' : 'opacity-70'}">
     <div class="flex items-start gap-3"><img src="/api/imagenes/${b.clave}" alt="" class="aspect-[16/6] w-32 rounded-lg bg-gray-100 object-cover" />
     <div class="ml-auto flex">${asaHtml('banner', 'size-8')}<button type="button" data-b-borrar class="btn-icono hover:bg-error-50 hover:text-error-600 size-8" title="Borrar" aria-label="Borrar banner">${icono.x}</button></div></div>
-    ${campo('Adónde lleva', selectorEnlace('enlace', b.enlace))}
+    ${campo('Lleva a', selectorEnlace('enlace', b.enlace))}
     ${campo('Descripción de la imagen', `<input data-b="textoAlternativo" value="${esc(b.textoAlternativo ?? '')}" maxlength="200" class="campo" />`)}
     <div data-rango="fechahora" data-opcional data-etiqueta="Vigencia" class="grid grid-cols-2 gap-2">${campo('Desde', `<input type="datetime-local" data-b="desde" value="${aCampoFecha(b.desde)}" class="campo" />`)}${campo('Hasta', `<input type="datetime-local" data-b="hasta" value="${aCampoFecha(b.hasta)}" class="campo" />`)}</div>
-    <label class="flex cursor-pointer items-center gap-2 text-sm text-gray-700 select-none"><input type="checkbox" data-b="activo" ${b.activo ? 'checked' : ''} class="text-brand-500 size-4 rounded border-gray-300" />Se muestra</label>
+    <label class="flex cursor-pointer items-center gap-2 text-sm text-gray-700 select-none"><input type="checkbox" data-b="activo" ${b.activo ? 'checked' : ''} class="casilla" />Se muestra</label>
   </article>`;
   campos.innerHTML = `<p class="text-theme-xs text-gray-500">Los banners se guardan y se ven en la tienda apenas los cambiás: no esperan al botón Publicar.</p>
     ${banners!.length ? `<div data-banners class="space-y-3">${banners!.map(tarjeta).join('')}</div>` : '<p class="text-theme-sm text-gray-500">Todavía no hay banners.</p>'}
@@ -574,7 +582,7 @@ async function mostrarBanners() {
       <p class="text-sm font-medium text-gray-800">Nuevo banner</p>
       ${campo('Imagen para computadora', '<input type="file" name="escritorio" accept="image/*" required class="text-theme-xs block w-full text-gray-500" />')}
       ${campo('Imagen para celular (opcional)', '<input type="file" name="movil" accept="image/*" class="text-theme-xs block w-full text-gray-500" />')}
-      ${campo('Adónde lleva', selectorEnlace('enlaceNuevo', null))}
+      ${campo('Lleva a', selectorEnlace('enlaceNuevo', null))}
       ${campo('Descripción de la imagen', '<input name="textoAlternativo" maxlength="200" class="campo" />')}
       <button class="btn btn-primario">Subir banner</button>
     </form>`;
@@ -683,6 +691,9 @@ q('[data-publicar]').addEventListener('click', async () => {
 q('[data-descartar]').addEventListener('click', async () => {
   if (!await confirmar('¿Descartar los cambios sin publicar? Vuelve a la portada publicada.')) return;
   await conAviso(async () => {
+    clearTimeout(temporizador);
+    pendiente = false;
+    await enCurso?.catch(() => {});
     await pedir('DELETE', '/borrador');
     location.reload();
   }, 'Cambios descartados.')();

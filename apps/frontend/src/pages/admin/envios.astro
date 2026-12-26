@@ -1,15 +1,14 @@
 ---
-// Envíos en pestañas (Zonas, Retiro, Bultos, Precios): ver components/panel/Pestanas.astro. Cada zona se edita en su
-// ventana, con sus códigos postales. Después de guardar se vuelve a la misma pestaña (#zonas…) y, si se tocaron los
+// Envíos en tres partes (?ver=): zonas y precios, retiro en el local, y peso y paquetes. Cada zona se edita en su
+// ventana, con sus códigos postales. Después de guardar se vuelve a la misma parte y, si se tocaron los
 // códigos de una zona o se acaba de crear, su ventana se abre sola (?zona=id) para seguir cargando.
-import { Check, ChevronRight, Home, MapPin, Package, Pencil, Plus, RefreshCw, Save, Store, Trash2, Truck, X } from '@lucide/astro';
+import { Calculator, Check, Gift, Mail, Package, Pencil, Plus, RefreshCw, Save, Search, Store, Trash2, TrendingUp, Truck, X } from '@lucide/astro';
 import Ayuda from '../../components/panel/Ayuda.astro';
 import BarraGuardado from '../../components/panel/BarraGuardado.astro';
 import Campo from '../../components/panel/Campo.astro';
+import Filtros from '../../components/panel/Filtros.astro';
 import Insignia from '../../components/panel/Insignia.astro';
 import Interruptor from '../../components/panel/Interruptor.astro';
-import Pestanas from '../../components/panel/Pestanas.astro';
-import Tarjeta from '../../components/panel/Tarjeta.astro';
 import Vacio from '../../components/panel/Vacio.astro';
 import Panel from '../../layouts/Panel.astro';
 import { api, leer } from '../../lib/api';
@@ -18,9 +17,9 @@ import { TRANSPORTES, centavos, enCampo, entero, errorDe, marcado, pesos, txt } 
 
 export const prerender = false;
 
-// La pestaña de cada formulario: a ella se vuelve después de guardar o si hubo un error.
-const PESTANA: Record<string, string> = { zona: 'zonas', rango: 'zonas', borrarRango: 'zonas', retiro: 'retiro', bultos: 'bultos', consultarPrecios: 'precios', aplicarPrecios: 'precios' };
-let inicial = 'zonas';
+// A qué parte se vuelve después de guardar o si hubo un error.
+const PARTE: Record<string, string> = { retiro: 'retiro', bultos: 'bultos' };
+let ver = ['retiro', 'bultos'].includes(Astro.url.searchParams.get('ver') ?? '') ? Astro.url.searchParams.get('ver')! : '';
 let altaFallida = false;
 let error = '';
 // Vista previa de precios nuevos (Shipy), si se acaba de consultar.
@@ -31,7 +30,7 @@ let consulta = { origen: 8300, margen: 10, incluirAndreani: false };
 if (Astro.request.method === 'POST') {
   const f = await Astro.request.formData();
   const accion = String(f.get('accion'));
-  inicial = PESTANA[accion] ?? inicial;
+  ver = PARTE[accion] ?? '';
   let r: Response | null = null;
   if (accion === 'zona') {
     const precio = centavos(f, 'precio');
@@ -43,12 +42,17 @@ if (Astro.request.method === 'POST') {
         const c = centavos(f, `precio${g / 1000}`);
         return c === null || Number.isNaN(c) ? [] : [{ hastaGramos: g, precioCentavos: c }];
       });
-      const datos = { nombre: txt(f, 'nombre'), precioCentavos: precio, gratisDesdeCentavos: gratis || null, escalones };
+      const datos = { nombre: txt(f, 'nombre'), precioCentavos: precio, gratisDesdeCentavos: gratis || null, demora: txt(f, 'demora'), escalones };
       r = id
         ? await api(Astro.request, `/api/admin/zonas/${id}`, { ...datos, activa: marcado(f, 'activa') }, 'PATCH')
         : await api(Astro.request, '/api/admin/zonas', { ...datos, transporte: f.get('transporte'), modalidad: f.get('modalidad') });
     }
     altaFallida = !f.get('id');
+  } else if (accion === 'gratis') {
+    // Sin tildar, se apaga en todas las zonas.
+    const desde = marcado(f, 'activo') ? centavos(f, 'desde') : null;
+    if (Number.isNaN(desde) || desde === 0) error = 'Revisá el monto del envío gratis.';
+    else r = await api(Astro.request, '/api/admin/zonas/envio-gratis', { desdeCentavos: desde }, 'PUT');
   } else if (accion === 'rango') {
     const desde = entero(f, 'cpDesde');
     r = await api(Astro.request, `/api/admin/zonas/${f.get('id')}/rangos`, { cpDesde: desde, cpHasta: entero(f, 'cpHasta') ?? desde });
@@ -105,7 +109,7 @@ if (Astro.request.method === 'POST') {
   if (Astro.request.headers.get('accept') === 'application/json') return Response.json(error ? { error } : { ok: true }, { status: error ? 400 : 200 });
   if (r?.ok) {
     const zona = accion === 'rango' ? f.get('id') : accion === 'borrarRango' ? f.get('zona') : accion === 'zona' && !f.get('id') ? (await r.json()).id : null;
-    return Astro.redirect(`${Astro.url.pathname}?ok${zona ? `&zona=${zona}` : ''}#${inicial}`, 303);
+    return Astro.redirect(`${Astro.url.pathname}?ok${zona ? `&zona=${zona}` : ''}${ver && `&ver=${ver}`}`, 303);
   }
 }
 
@@ -119,77 +123,63 @@ const retiroTexto = textoDeHorarios(retiroHorarios) || String(config.retiro_hora
 // Una fila vacía al final para sumar un bulto nuevo.
 const filasBultos = [...(config.bultos ?? []), { nombre: '', altoCm: '', anchoCm: '', largoCm: '', pesoMaxGramos: '' }];
 const zonaAbierta = Astro.url.searchParams.get('zona');
-const PESTANAS = [
-  { id: 'zonas', nombre: 'Zonas', icono: Truck },
-  { id: 'retiro', nombre: 'Retiro', icono: Store },
-  { id: 'bultos', nombre: 'Bultos', icono: Package },
-  { id: 'precios', nombre: 'Precios', icono: RefreshCw },
-];
+// El monto del envío gratis es uno para todas las zonas; si alguna tiene otro (se puede desde su ventana), se avisa.
+const montosGratis = [...new Set(zonas.filter((z) => z.activa).map((z) => z.gratisDesdeCentavos))];
+const gratisDesde: number | null = montosGratis.find((m) => m) ?? null;
+// Con qué precios le aparece a la clienta un código postal: los mismos que ve en la tienda, hasta 1 kg.
+const cp = Astro.url.searchParams.get('cp')?.trim() ?? '';
+const prueba = cp ? await api(Astro.request, '/api/envios/cotizar', { codigoPostal: cp }) : null;
+const hallado = prueba?.ok ? ((await prueba.json()) as any) : null;
+const opcionesCp: any[] = Array.isArray(hallado) ? hallado : (hallado?.opciones ?? []);
+const columnas = 'lg:grid lg:grid-cols-[minmax(0,1fr)_170px_120px_110px_44px] lg:gap-4';
 const MEDIDAS = [
   { nombre: 'bultoAlto', campo: 'altoCm', corto: 'Alto cm', largo: 'Alto en centímetros' },
   { nombre: 'bultoAncho', campo: 'anchoCm', corto: 'Ancho cm', largo: 'Ancho en centímetros' },
   { nombre: 'bultoLargo', campo: 'largoCm', corto: 'Largo cm', largo: 'Largo en centímetros' },
   { nombre: 'bultoPeso', campo: 'pesoMaxGramos', corto: 'Peso máx. g', largo: 'Peso máximo en gramos' },
 ];
-const ventana = 'm-auto max-h-[92vh] w-[calc(100%-1.5rem)] max-w-lg overflow-y-auto rounded-2xl p-0 backdrop:bg-gray-900/50';
+const ventana = 'm-auto max-h-[92vh] w-[calc(100%-1.5rem)] max-w-lg overflow-y-auto rounded-[22px] p-0 backdrop:bg-gray-900/50';
 ---
 
-<Panel titulo="Envíos" error={error}>
-	<div class="space-y-5">
-		<Pestanas etiqueta="Secciones de envíos" pestanas={PESTANAS} inicial={inicial} />
+<Panel titulo="Envíos" error={error} hoja={400}>
+	<Fragment slot="acciones">
+		<button type="button" data-alta="subir-precios" class="btn btn-secundario"><TrendingUp class="size-[18px]" aria-hidden="true" />Subir precios</button>
+		<button type="button" data-alta="alta-zona" class="btn btn-primario"><Plus class="size-[18px]" aria-hidden="true" />Nueva zona</button>
+	</Fragment>
+	<Filtros etiqueta="Partes de envíos" ver={ver} opciones={[['', 'Zonas y precios'], ['retiro', 'Retiro en el local'], ['bultos', 'Peso y paquetes']]} />
 
-		<section data-panel="zonas" hidden={inicial !== 'zonas'}>
-			<Tarjeta titulo={`Zonas (${zonas.length})`} alRas>
-				<Truck slot="icono" class="size-5 text-gray-400" aria-hidden="true" />
-				<Fragment slot="acciones">
-					<Ayuda lado="derecha">Cada zona es un correo y una forma de entrega con su precio. A la clienta le aparecen las zonas que incluyen su código postal.</Ayuda>
-					<button type="button" data-alta="alta-zona" class="btn btn-primario"><Plus class="size-4" aria-hidden="true" />Nueva</button>
-				</Fragment>
-				{zonas.length === 0 && <Vacio texto="Sin zonas no se puede comprar con envío."><Truck aria-hidden="true" /></Vacio>}
-				<ul class="divide-y divide-gray-100">
-					{zonas.map((z) => {
-						const Modalidad = z.modalidad === 'sucursal' ? MapPin : Home;
-						return (
-							<li>
-								<button type="button" data-alta={`zona-${z.id}`} class:list={['flex w-full items-center gap-3 px-5 py-3 text-left transition hover:bg-gray-50 sm:px-6', !z.activa && 'opacity-60']}>
-									<span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-500" title={z.modalidad === 'sucursal' ? 'A sucursal' : 'A domicilio'}><Modalidad class="size-4" aria-hidden="true" /></span>
-									<span class="min-w-0 flex-1">
-										<span class="block truncate text-sm font-medium text-gray-800">{z.nombre}</span>
-										<span class="text-theme-xs block truncate text-gray-500">
-											{!z.activa && <span class="font-medium text-gray-700">Pausada · </span>}
-											{z.rangos.length === 0 && <span class="text-warning-600 font-medium">Sin códigos · </span>}
-											{TRANSPORTES[z.transporte]} · {z.modalidad === 'sucursal' ? 'sucursal' : 'domicilio'}
-										</span>
-									</span>
-									<span class="text-sm font-semibold text-gray-800 tabular-nums" title="Precio hasta 1 kg">{pesos(z.precioCentavos)}</span>
-									<ChevronRight class="size-4 shrink-0 text-gray-400" aria-hidden="true" />
-								</button>
-							</li>
-						);
-					})}
-				</ul>
-			</Tarjeta>
-		</section>
+	{ver === '' && (zonas.length === 0 ? <Vacio texto="Sin zonas no se puede comprar con envío."><Truck aria-hidden="true" /></Vacio> : (
+		<div>
+			<div class:list={[columnas, 'hidden min-h-[38px] items-center px-3 text-[13px] font-semibold text-gray-500']}><span>Zona</span><span>Llega con</span><span>Tarda</span><span>Precio</span><span></span></div>
+			{zonas.map((z) => {
+				const Correo = z.transporte === 'andreani' ? Truck : Mail;
+				return (
+					<div data-zona={z.id} class:list={[columnas, 'flex min-h-[70px] items-center gap-3 border-t border-gray-300 py-1.5 last:border-b lg:px-3', !z.activa && 'text-gray-500']}>
+						<span class="flex min-w-0 flex-1 flex-col gap-[3px]">
+							<span class="text-base leading-[1.2] font-bold">{z.nombre}</span>
+							<span class="text-sm leading-[1.3] font-medium text-gray-500">{!z.activa && 'Pausada · '}{z.modalidad === 'sucursal' ? 'A sucursal' : 'A domicilio'}<span class="lg:hidden"> · {TRANSPORTES[z.transporte]}</span></span>
+							{z.rangos.length === 0 && <span class="chip bg-warning-50 text-warning-600 w-fit">Le faltan los códigos postales</span>}
+						</span>
+						<span class="flex items-center gap-2 text-[15px] leading-[1.2] font-medium max-lg:hidden"><Correo class="size-[18px] flex-none" aria-hidden="true" />{TRANSPORTES[z.transporte]}</span>
+						<span class="text-[15px] leading-[1.2] font-medium text-gray-500 max-lg:hidden">{z.demora}</span>
+						<span class="text-[17px] leading-[1.2] font-extrabold whitespace-nowrap" title="Hasta 1 kg">{pesos(z.precioCentavos)}</span>
+						<button type="button" data-alta={`zona-${z.id}`} class="flex size-10 flex-none cursor-pointer items-center justify-center rounded-xl bg-gray-100 text-gray-500 hover:bg-[#ebe8e2] hover:text-gray-900" title={`Editar ${z.nombre}`} aria-label={`Editar ${z.nombre}`}><Pencil class="size-5" aria-hidden="true" /></button>
+					</div>
+				);
+			})}
+		</div>
+	))}
 
-		<section data-panel="retiro" hidden={inicial !== 'retiro'}>
-			<Tarjeta titulo="Retiro en persona">
-				<Store slot="icono" class="size-5 text-gray-400" aria-hidden="true" />
-				<Fragment slot="acciones">
-					<Insignia color={config.retiro_habilitado ? 'verde' : 'gris'}>{config.retiro_habilitado ? 'Activo' : 'Apagado'}</Insignia>
-					<button type="button" data-abrir-retiro class="btn btn-secundario"><Pencil class="size-4" aria-hidden="true" />Editar</button>
-				</Fragment>
-				<dl class="grid gap-3 text-sm sm:grid-cols-2">
-					<div><dt class="text-theme-xs text-gray-500">Dirección</dt><dd class="text-gray-800">{config.retiro_direccion || <span class="text-gray-400">Sin cargar</span>}</dd></div>
-					<div><dt class="text-theme-xs text-gray-500">Días y horarios</dt><dd class="text-gray-800">{retiroTexto || <span class="text-gray-400">Sin cargar</span>}</dd></div>
-				</dl>
-			</Tarjeta>
-		</section>
+	{ver === 'retiro' && (
+		<div class="flex flex-col gap-4 rounded-[20px] bg-gray-100 p-[22px] lg:max-w-xl">
+			<div class="flex items-center gap-2.5"><Store class="size-6 flex-none" aria-hidden="true" /><h2 class="flex-1 text-lg font-bold">{config.retiro_direccion || 'Sin dirección cargada'}</h2><Insignia color={config.retiro_habilitado ? 'verde' : 'gris'}>{config.retiro_habilitado ? 'Activo' : 'Apagado'}</Insignia></div>
+			<p class="text-[15px] font-medium text-gray-500">{retiroTexto || 'Sin horarios cargados'}</p>
+			<button type="button" data-abrir-retiro class="btn w-fit bg-white hover:bg-gray-50"><Pencil class="size-[18px]" aria-hidden="true" />Editar</button>
+		</div>
+	)}
 
-		<section data-panel="bultos" hidden={inicial !== 'bultos'}>
-			<Tarjeta titulo="Bultos y peso">
-				<Package slot="icono" class="size-5 text-gray-400" aria-hidden="true" />
-				<Ayuda slot="acciones" lado="derecha">Los correos cobran según el peso y las medidas del paquete. La tienda elige el bulto más chico donde entra el peso del carrito (cuando el cálculo con MiCorreo está conectado). Declará bien las medidas: los correos cobran la diferencia si el paquete real es más grande.</Ayuda>
-				<form method="post" class="space-y-5" data-pendiente="Bultos" autocomplete="off">
+	{ver === 'bultos' && (
+		<form method="post" class="flex max-w-3xl flex-col gap-5" data-pendiente="Bultos" autocomplete="off">
 					<input type="hidden" name="accion" value="bultos" />
 					<div class="grid gap-3 sm:grid-cols-2">
 						<Campo etiqueta="Código postal de origen" nombre="cpOrigen" valor={config.cp_origen} inputmode="numeric" maxlength="8" ayuda="De dónde despachás los pedidos." />
@@ -201,39 +191,55 @@ const ventana = 'm-auto max-h-[92vh] w-[calc(100%-1.5rem)] max-w-lg overflow-y-a
 						</div>
 						<ul class="space-y-4 sm:space-y-2">
 							{filasBultos.map((b: any) => (
-								<li data-bulto class="grid grid-cols-4 items-end gap-2 sm:grid-cols-[minmax(0,2fr)_repeat(4,minmax(0,1fr))_2.5rem]">
+								<li data-bulto class="grid grid-cols-4 items-end gap-2 sm:grid-cols-[minmax(0,2fr)_repeat(4,minmax(0,1fr))_44px]">
 									<div class:list={['flex flex-col sm:col-span-1', b.nombre ? 'col-span-3' : 'col-span-4']}>
 										<span class="text-theme-xs text-gray-500 sm:hidden">Nombre</span>
-										<input name="bultoNombre" value={b.nombre} maxlength="40" placeholder="Nuevo bulto" aria-label="Nombre del bulto" class="campo h-10" />
+										<input name="bultoNombre" value={b.nombre} maxlength="40" placeholder="Nuevo bulto" aria-label="Nombre del bulto" class="campo" />
 									</div>
 									{MEDIDAS.map((m) => (
 										<div class="flex flex-col">
 											<span class="text-theme-xs text-gray-500 sm:hidden">{m.corto}</span>
-											<input name={m.nombre} value={b[m.campo]} inputmode="numeric" aria-label={m.largo} class="campo h-10" />
+											<input name={m.nombre} value={b[m.campo]} inputmode="numeric" aria-label={m.largo} class="campo" />
 										</div>
 									))}
-									<button type="button" data-quitar-bulto hidden={!b.nombre} class="btn-icono hover:bg-error-50 hover:text-error-600 col-start-4 row-start-1 justify-self-end sm:col-start-auto sm:row-start-auto" title="Quitar este bulto" aria-label={`Quitar el bulto ${b.nombre}`}><Trash2 class="size-4" aria-hidden="true" /></button>
+									<button type="button" data-quitar-bulto hidden={!b.nombre} class="btn-icono hover:bg-error-50 hover:text-error-600 col-start-4 row-start-1 justify-self-end sm:col-start-auto sm:row-start-auto" title="Quitar este bulto" aria-label={`Quitar el bulto ${b.nombre}`}><Trash2 class="size-[18px]" aria-hidden="true" /></button>
 								</li>
 							))}
 						</ul>
 					</div>
-					<button class="btn btn-primario"><Save class="size-4" aria-hidden="true" />Guardar</button>
+					<button class="btn btn-primario w-fit"><Save class="size-[18px]" aria-hidden="true" />Guardar</button>
 				</form>
-			</Tarjeta>
-		</section>
+	)}
 
-		<section data-panel="precios" hidden={inicial !== 'precios'}>
-			<Tarjeta titulo="Actualizar precios">
-				<RefreshCw slot="icono" class="size-5 text-gray-400" aria-hidden="true" />
-				<Ayuda slot="acciones" lado="derecha">Consulta la calculadora pública de Shipy (tarifa pública de los correos, no la oficial) para los tramos de 1, 3, 5 y 10 kg y suma tu margen. Tarda alrededor de un minuto. Conviene hacerlo una vez por mes y confirmar un par de precios en los sitios de los correos.</Ayuda>
-				<div class="space-y-4">
-					<p class="text-theme-sm text-gray-600">Trae los precios nuevos de cada zona. No cambia nada hasta que confirmes.</p>
-					<form method="post" class="flex flex-wrap items-end gap-3">
+	<Fragment slot="hoja">
+		<form method="post" class="flex flex-col gap-3.5 rounded-[20px] bg-gray-100 p-[22px]" data-gratis>
+			<input type="hidden" name="accion" value="gratis" />
+			<div class="flex items-center gap-2"><Gift class="text-brand-500 size-6 flex-none" aria-hidden="true" /><h2 class="flex-1 text-lg leading-[1.2] font-bold">Envío gratis</h2><input type="checkbox" role="switch" name="activo" class="interruptor" checked={gratisDesde !== null} aria-label="Envío gratis" /></div>
+			<label class="flex flex-col gap-1.5" hidden={gratisDesde === null}><span class="text-sm font-semibold text-gray-500">Desde</span><input name="desde" data-monto inputmode="numeric" value={gratisDesde ? pesos(gratisDesde) : ''} class="campo min-h-[60px] text-[26px]! font-extrabold" /></label>
+			{montosGratis.length > 1 && <p class="text-warning-600 text-sm font-semibold">Hay zonas con otro monto. Al guardar queda este en todas.</p>}
+			<button class="btn btn-tinta" hidden data-guarda-gratis><Save class="size-[18px]" aria-hidden="true" />Guardar</button>
+		</form>
+		<form method="get" class="flex flex-col gap-3.5 rounded-[20px] bg-gray-100 p-[22px]" id="probar-cp">
+			<div class="flex items-center gap-3"><Calculator class="size-6 flex-none" aria-hidden="true" /><h2 class="text-lg leading-[1.2] font-bold">Probá un código postal</h2></div>
+			<div class="flex items-center gap-2"><input name="cp" value={cp || config.cp_origen} inputmode="numeric" maxlength="8" required aria-label="Código postal" class="campo min-w-0 flex-1" /><button class="btn btn-tinta"><Search class="size-[18px]" aria-hidden="true" />Ver</button></div>
+			{prueba && opcionesCp.map((o) => <p class="flex items-center justify-between gap-3 text-base leading-[1.2]"><span class="font-semibold">{o.transporte === 'andreani' ? 'Andreani' : 'Correo'} {o.modalidad === 'sucursal' ? 'a sucursal' : 'a domicilio'}</span><span class="font-extrabold whitespace-nowrap">{pesos(o.precioCentavos)}</span></p>)}
+			{prueba && opcionesCp.length === 0 && <p class="text-warning-600 text-[15px] font-semibold">{prueba.ok ? 'No hay envíos para ese código postal.' : 'Ese código postal no es válido.'}</p>}
+		</form>
+	</Fragment>
+
+	<dialog id="subir-precios" data-abrir={vista || (Astro.request.method === 'POST' && error && !altaFallida && ver === '') ? '' : undefined} class="m-auto max-h-[92vh] w-[calc(100%-1.5rem)] max-w-4xl overflow-y-auto rounded-[22px] p-0 backdrop:bg-gray-900/50" aria-labelledby="subir-precios-titulo">
+		<div class="flex flex-col gap-4 p-5 sm:p-6">
+			<div class="flex items-center justify-between gap-3">
+				<h2 id="subir-precios-titulo" class="flex items-center gap-2 text-lg font-bold">Subir precios<Ayuda>Consulta la calculadora pública de Shipy (tarifa pública de los correos, no la oficial) para los tramos de 1, 3, 5 y 10 kg y suma tu margen. Conviene hacerlo una vez por mes y confirmar un par de precios en los sitios de los correos.</Ayuda></h2>
+				<button type="button" data-cerrar class="btn-icono" title="Cerrar" aria-label="Cerrar"><X class="size-5" aria-hidden="true" /></button>
+			</div>
+			<p class="text-[15px] text-gray-500">Trae los precios nuevos de cada zona. Tarda cerca de un minuto y no cambia nada hasta que confirmes.</p>
+			<form method="post" class="flex flex-wrap items-end gap-3">
 						<input type="hidden" name="accion" value="consultarPrecios" />
 						<Campo etiqueta="Código postal de origen" nombre="origen" valor={consulta.origen} inputmode="numeric" maxlength="4" class="w-40" />
 						<Campo etiqueta="Margen" nombre="margen" valor={consulta.margen} inputmode="decimal" prefijo="%" class="w-32" />
 						<div class="pb-2.5"><Interruptor etiqueta="Incluir Andreani" nombre="incluirAndreani" marcado={consulta.incluirAndreani} ayuda="La tarifa pública de Andreani en Shipy es más baja que la oficial. Dejalo apagado si cargaste los precios oficiales." /></div>
-						<button class="btn btn-primario"><RefreshCw class="size-4" aria-hidden="true" />Consultar precios</button>
+						<button class="btn btn-primario"><RefreshCw class="size-[18px]" aria-hidden="true" />Consultar precios</button>
 					</form>
 					{vista && (
 						<div class="space-y-3">
@@ -265,21 +271,19 @@ const ventana = 'm-auto max-h-[92vh] w-[calc(100%-1.5rem)] max-w-lg overflow-y-a
 								<input type="hidden" name="accion" value="aplicarPrecios" />
 								<input type="hidden" name="origen" value={consulta.origen} /><input type="hidden" name="margen" value={consulta.margen} />
 								{consulta.incluirAndreani && <input type="hidden" name="incluirAndreani" value="on" />}
-								<button class="btn btn-primario"><Check class="size-4" aria-hidden="true" />Aplicar estos precios</button>
+								<button class="btn btn-primario"><Check class="size-[18px]" aria-hidden="true" />Aplicar estos precios</button>
 								<p class="text-theme-xs text-gray-500">Solo cambia el precio de las zonas que ya existen; los códigos postales y el envío gratis quedan como están.</p>
 							</form>
 						</div>
 					)}
-				</div>
-			</Tarjeta>
-		</section>
-	</div>
+		</div>
+	</dialog>
 
 	{zonas.map((z) => (
 		<dialog id={`zona-${z.id}`} data-abrir={zonaAbierta === String(z.id) ? '' : undefined} class={ventana} aria-labelledby={`zona-${z.id}-titulo`}>
 			<div class="space-y-5 p-5 sm:p-6">
 				<div class="flex items-center justify-between gap-3">
-					<h2 id={`zona-${z.id}-titulo`} class="min-w-0 truncate text-base font-medium text-gray-800">{z.nombre}</h2>
+					<h2 id={`zona-${z.id}-titulo`} class="min-w-0 truncate text-lg font-bold">{z.nombre}</h2>
 					<button type="button" data-cerrar autofocus class="btn-icono" title="Cerrar" aria-label="Cerrar"><X class="size-5" aria-hidden="true" /></button>
 				</div>
 				<div class="flex flex-wrap gap-2">
@@ -289,7 +293,10 @@ const ventana = 'm-auto max-h-[92vh] w-[calc(100%-1.5rem)] max-w-lg overflow-y-a
 
 				<form method="post" class="space-y-4">
 					<input type="hidden" name="accion" value="zona" /><input type="hidden" name="id" value={z.id} />
-					<Campo etiqueta="Nombre" nombre="nombre" valor={z.nombre} required maxlength="60" />
+					<div class="grid grid-cols-2 gap-3">
+						<Campo etiqueta="Nombre" nombre="nombre" valor={z.nombre} required maxlength="60" />
+						<Campo etiqueta="Tarda" nombre="demora" valor={z.demora} maxlength="30" placeholder="3 a 5 días" />
+					</div>
 					<div class="grid grid-cols-2 gap-3">
 						<Campo etiqueta="Hasta 1 kg" nombre="precio" prefijo="$" inputmode="decimal" valor={enCampo(z.precioCentavos)} required />
 						<Campo etiqueta="Gratis desde" nombre="gratis" prefijo="$" inputmode="decimal" valor={enCampo(z.gratisDesdeCentavos)} placeholder="Nunca" ayuda="Con una compra de este monto o más, el envío sale gratis." />
@@ -299,7 +306,7 @@ const ventana = 'm-auto max-h-[92vh] w-[calc(100%-1.5rem)] max-w-lg overflow-y-a
 					</div>
 					<div class="flex items-center justify-between gap-3">
 						<Interruptor etiqueta="Activa" nombre="activa" marcado={z.activa === 1} />
-						<button class="btn btn-primario"><Save class="size-4" aria-hidden="true" />Guardar</button>
+						<button class="btn btn-primario"><Save class="size-[18px]" aria-hidden="true" />Guardar</button>
 					</div>
 				</form>
 
@@ -325,7 +332,7 @@ const ventana = 'm-auto max-h-[92vh] w-[calc(100%-1.5rem)] max-w-lg overflow-y-a
 						<input type="hidden" name="accion" value="rango" /><input type="hidden" name="id" value={z.id} />
 						<Campo etiqueta="Desde" nombre="cpDesde" inputmode="numeric" required placeholder="5000" class="flex-1" />
 						<Campo etiqueta="Hasta" nombre="cpHasta" inputmode="numeric" placeholder="5999" class="flex-1" />
-						<button class="btn btn-secundario" title="Agregar códigos postales" aria-label="Agregar códigos postales"><Plus class="size-4" aria-hidden="true" /></button>
+						<button class="btn btn-secundario" title="Agregar códigos postales" aria-label="Agregar códigos postales"><Plus class="size-[18px]" aria-hidden="true" /></button>
 					</form>
 				</div>
 			</div>
@@ -336,7 +343,7 @@ const ventana = 'm-auto max-h-[92vh] w-[calc(100%-1.5rem)] max-w-lg overflow-y-a
 		<form method="post" class="space-y-4 p-5 sm:p-6">
 			<input type="hidden" name="accion" value="zona" />
 			<div class="flex items-center justify-between gap-3">
-				<h2 id="alta-zona-titulo" class="text-base font-medium text-gray-800">Nueva zona</h2>
+				<h2 id="alta-zona-titulo" class="text-lg font-bold">Nueva zona</h2>
 				<button type="button" data-cerrar class="btn-icono" title="Cerrar" aria-label="Cerrar"><X class="size-5" aria-hidden="true" /></button>
 			</div>
 			<Campo etiqueta="Nombre" nombre="nombre" required maxlength="60" placeholder="Córdoba capital" />
@@ -349,21 +356,22 @@ const ventana = 'm-auto max-h-[92vh] w-[calc(100%-1.5rem)] max-w-lg overflow-y-a
 					<option value="sucursal">A sucursal</option>
 				</Campo>
 				<Campo etiqueta="Hasta 1 kg" nombre="precio" prefijo="$" inputmode="decimal" required />
-				<Campo etiqueta="Gratis desde" nombre="gratis" prefijo="$" inputmode="decimal" placeholder="Nunca" ayuda="Con una compra de este monto o más, el envío sale gratis." />
+				<Campo etiqueta="Gratis desde" nombre="gratis" prefijo="$" inputmode="decimal" valor={enCampo(gratisDesde)} placeholder="Nunca" ayuda="Con una compra de este monto o más, el envío sale gratis." />
+				<Campo etiqueta="Tarda" nombre="demora" maxlength="30" placeholder="3 a 5 días" />
 			</div>
 			<p class="text-theme-xs text-gray-500">Después de crearla, cargás sus códigos postales.</p>
 			<div class="flex justify-end gap-2">
 				<button type="button" data-cerrar class="btn btn-secundario">Cancelar</button>
-				<button class="btn btn-primario"><Plus class="size-4" aria-hidden="true" />Crear zona</button>
+				<button class="btn btn-primario"><Plus class="size-[18px]" aria-hidden="true" />Crear zona</button>
 			</div>
 		</form>
 	</dialog>
 
-	<dialog id="retiro-modal" class="m-auto max-h-[92vh] w-[calc(100%-1.5rem)] max-w-2xl overflow-y-auto rounded-2xl p-0 backdrop:bg-gray-900/50" aria-labelledby="retiro-modal-titulo">
+	<dialog id="retiro-modal" class="m-auto max-h-[92vh] w-[calc(100%-1.5rem)] max-w-2xl overflow-y-auto rounded-[22px] p-0 backdrop:bg-gray-900/50" aria-labelledby="retiro-modal-titulo">
 		<form method="post" class="space-y-5 p-5 sm:p-6">
 			<input type="hidden" name="accion" value="retiro" />
 			<div class="flex items-center justify-between gap-3">
-				<h2 id="retiro-modal-titulo" class="text-base font-medium text-gray-800">Retiro en persona</h2>
+				<h2 id="retiro-modal-titulo" class="text-lg font-bold">Retiro en persona</h2>
 				<button type="button" data-cerrar class="btn-icono" title="Cerrar" aria-label="Cerrar"><X class="size-5" aria-hidden="true" /></button>
 			</div>
 			<Interruptor etiqueta="Ofrecer retiro en persona" nombre="habilitado" marcado={config.retiro_habilitado === true} />
@@ -385,14 +393,14 @@ const ventana = 'm-auto max-h-[92vh] w-[calc(100%-1.5rem)] max-w-lg overflow-y-a
 									<div data-franjas class="space-y-2">
 										{franjas.map((x) => (
 											<div data-franja class="flex items-center gap-2">
-												<input type="time" name={`desde_${dia}`} data-campo="desde" value={x.desde} aria-label={`${NOMBRE_DIA[dia]}: abre`} class="campo h-10 w-32" />
+												<input type="time" name={`desde_${dia}`} data-campo="desde" value={x.desde} aria-label={`${NOMBRE_DIA[dia]}: abre`} class="campo w-32" />
 												<span class="text-gray-400" aria-hidden="true">a</span>
-												<input type="time" name={`hasta_${dia}`} data-campo="hasta" value={x.hasta} aria-label={`${NOMBRE_DIA[dia]}: cierra`} class="campo h-10 w-32" />
-												<button type="button" data-quitar-franja class="btn-icono hover:bg-error-50 hover:text-error-600" title="Quitar este horario" aria-label={`Quitar horario del ${NOMBRE_DIA[dia].toLowerCase()}`}><Trash2 class="size-4" aria-hidden="true" /></button>
+												<input type="time" name={`hasta_${dia}`} data-campo="hasta" value={x.hasta} aria-label={`${NOMBRE_DIA[dia]}: cierra`} class="campo w-32" />
+												<button type="button" data-quitar-franja class="btn-icono hover:bg-error-50 hover:text-error-600" title="Quitar este horario" aria-label={`Quitar horario del ${NOMBRE_DIA[dia].toLowerCase()}`}><Trash2 class="size-[18px]" aria-hidden="true" /></button>
 											</div>
 										))}
 									</div>
-									<button type="button" data-agregar-franja class="text-brand-500 hover:text-brand-600 inline-flex items-center gap-1.5 text-sm font-medium"><Plus class="size-4" aria-hidden="true" />Agregar horario</button>
+									<button type="button" data-agregar-franja class="text-brand-500 hover:text-brand-600 inline-flex items-center gap-1.5 text-sm font-medium"><Plus class="size-[18px]" aria-hidden="true" />Agregar horario</button>
 								</div>
 							</li>
 						);
@@ -401,16 +409,16 @@ const ventana = 'm-auto max-h-[92vh] w-[calc(100%-1.5rem)] max-w-lg overflow-y-a
 			</fieldset>
 			<template id="franja-molde">
 				<div data-franja class="flex items-center gap-2">
-					<input type="time" data-campo="desde" value="09:00" aria-label="Abre" class="campo h-10 w-32" />
+					<input type="time" data-campo="desde" value="09:00" aria-label="Abre" class="campo w-32" />
 					<span class="text-gray-400" aria-hidden="true">a</span>
-					<input type="time" data-campo="hasta" value="13:00" aria-label="Cierra" class="campo h-10 w-32" />
-					<button type="button" data-quitar-franja class="btn-icono hover:bg-error-50 hover:text-error-600" title="Quitar este horario" aria-label="Quitar este horario"><Trash2 class="size-4" aria-hidden="true" /></button>
+					<input type="time" data-campo="hasta" value="13:00" aria-label="Cierra" class="campo w-32" />
+					<button type="button" data-quitar-franja class="btn-icono hover:bg-error-50 hover:text-error-600" title="Quitar este horario" aria-label="Quitar este horario"><Trash2 class="size-[18px]" aria-hidden="true" /></button>
 				</div>
 			</template>
 
 			<div class="flex justify-end gap-2">
 				<button type="button" data-cerrar class="btn btn-secundario">Cancelar</button>
-				<button class="btn btn-primario"><Save class="size-4" aria-hidden="true" />Guardar</button>
+				<button class="btn btn-primario"><Save class="size-[18px]" aria-hidden="true" />Guardar</button>
 			</div>
 		</form>
 	</dialog>
@@ -418,7 +426,21 @@ const ventana = 'm-auto max-h-[92vh] w-[calc(100%-1.5rem)] max-w-lg overflow-y-a
 </Panel>
 <script src="../../scripts/retiro-horarios.ts"></script>
 <script src="../../scripts/alta.ts"></script>
+<script src="../../scripts/montos.ts"></script>
 <script>
+	// Envío gratis: apagarlo se guarda al toque; al prenderlo hay que decir desde cuánto.
+	const gratis = document.querySelector<HTMLFormElement>('[data-gratis]')!;
+	const prendido = gratis.querySelector<HTMLInputElement>('[name=activo]')!;
+	const desde = gratis.querySelector<HTMLInputElement>('[name=desde]')!;
+	const guardar = gratis.querySelector<HTMLElement>('[data-guarda-gratis]')!;
+	prendido.addEventListener('change', () => {
+		if (!prendido.checked && desde.defaultValue) return gratis.submit();
+		desde.closest('label')!.hidden = guardar.hidden = !prendido.checked;
+		desde.required = prendido.checked;
+		if (prendido.checked) desde.focus();
+	});
+	desde.addEventListener('input', () => (guardar.hidden = false));
+
 	// Quitar un bulto vacía su fila: al guardar, las filas sin nombre se descartan.
 	document.addEventListener('click', (e) => {
 		const quitar = (e.target as Element).closest<HTMLElement>('[data-quitar-bulto]');

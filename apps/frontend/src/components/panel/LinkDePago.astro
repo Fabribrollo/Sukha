@@ -23,12 +23,12 @@ const telefono = telefonoWhatsapp(p.telefono);
 const whatsapp = `https://wa.me/${telefono ?? ''}?text=${encodeURIComponent(mensaje)}`;
 ---
 
-<div class="mb-4 space-y-2 rounded-xl bg-gray-50 p-3">
+<div class="space-y-2 rounded-2xl bg-gray-100 p-4">
 	<p class="text-theme-xs flex items-center gap-1.5 text-gray-500"><Link class="size-3.5 shrink-0" aria-hidden="true" /><span class="truncate">{new URL(link).host + new URL(link).pathname}</span></p>
 	<div class="flex flex-wrap gap-2">
 		<a href={whatsapp} target="_blank" rel="noopener" class="btn btn-primario"><MessageCircle class="size-4" aria-hidden="true" />Enviar link</a>
-		<button type="button" data-copiar-link={link} class="btn btn-secundario"><Copy class="size-4" aria-hidden="true" />Link</button>
-		<button type="button" data-copiar-link={mensaje} class="btn btn-secundario"><Copy class="size-4" aria-hidden="true" />Mensaje</button>
+		<button type="button" data-copiar-link={link} class="btn bg-white hover:bg-gray-50"><Copy class="size-4" aria-hidden="true" />Link</button>
+		<button type="button" data-copiar-link={mensaje} class="btn bg-white hover:bg-gray-50"><Copy class="size-4" aria-hidden="true" />Mensaje</button>
 	</div>
 </div>
 

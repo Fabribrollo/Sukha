@@ -37,7 +37,8 @@ export async function paginaNueva(navegador, opciones = {}) {
   const contexto = await navegador.newContext({ locale: 'es-AR', viewport: { width: 1280, height: 900 }, ...opciones });
   const pagina = await contexto.newPage();
   pagina.errores = [];
-  pagina.on('pageerror', (e) => pagina.errores.push(`JS: ${e.message}`));
+  // «Transition was aborted»: el fundido entre pantallas se corta si se navega justo ahí; es del navegador, no de la página.
+  pagina.on('pageerror', (e) => e.message.includes('Transition was aborted') || pagina.errores.push(`JS: ${e.message}`));
   pagina.on('response', (r) => r.status() >= 500 && pagina.errores.push(`${r.status()} ${r.url()}`));
   // Nunca se sale a Mercado Pago ni a WhatsApp: se corta la navegación y se anota a dónde iba.
   await contexto.route(/mercadopago\.com|mercadolibre\.com|wa\.me/, (ruta) => {
@@ -62,11 +63,13 @@ export async function ingresarAlPanel(pagina) {
 
 // Llamada a la API sin navegador. Con `cookie`, como admin.
 export async function api(metodo, ruta, cuerpo, cookie = '') {
-  const r = await fetch(`${BASE}/api${ruta}`, {
+  const pedir = () => fetch(`${BASE}/api${ruta}`, {
     method: metodo,
     headers: { 'content-type': 'application/json', origin: BASE, cookie },
     body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
   });
+  // `sql` frena todo unos segundos y el servidor corta la conexión que estaba abierta: ahí se pide de nuevo.
+  const r = await pedir().catch((e) => (e.cause?.code === 'ECONNRESET' ? pedir() : Promise.reject(e)));
   const texto = await r.text();
   let json = null;
   try {
@@ -95,14 +98,16 @@ export async function cancelarPedidosDePrueba(cookie) {
 
 // SQL directo contra la base (local o staging). Solo para preparar datos que no tienen pantalla (ej. adelantar el reloj
 // de un carrito) y para borrar lo que crearon las pruebas.
-export function sql(consulta) {
+export function sql(consulta, intentos = 3) {
   const destino = LOCAL ? ['sukha', '--local'] : ['sukha-staging', '--env', 'staging', '--remote'];
   const r = spawnSync('npx', ['wrangler', 'd1', 'execute', ...destino, '--yes', '--json', '--command', JSON.stringify(consulta)], {
     cwd: `${raiz}apps/backend`,
     shell: true,
     encoding: 'utf8',
   });
-  if (r.status !== 0) throw new Error(`SQL falló: ${r.stderr || r.stdout}`);
+  // En local la base también la usa el servidor: si justo están los dos, wrangler falla y se prueba de nuevo.
+  if (r.status !== 0 && LOCAL && intentos > 1 && /session commit token|SQLITE_BUSY|locked/.test(r.stdout + r.stderr)) return sql(consulta, intentos - 1);
+  if (r.status !== 0) throw new Error(`SQL falló: ${r.stdout}${r.stderr}`);
   return JSON.parse(r.stdout)[0]?.results ?? [];
 }
 
@@ -119,7 +124,8 @@ export function borrarPedidosDePrueba() {
   const deLaClienta = `SELECT id FROM pedido WHERE email = '${EMAIL_CLIENTA}'`;
   sql(
     [
-      ...['historial_estado', 'movimiento_stock', 'pedido_item', 'pedido_descuento', 'pago', 'email_saliente'].map(
+      `DELETE FROM solicitud_item WHERE solicitud_id IN (SELECT id FROM solicitud_postventa WHERE pedido_id IN (${deLaClienta}))`,
+      ...['solicitud_postventa', 'historial_estado', 'movimiento_stock', 'pedido_item', 'pedido_descuento', 'pago', 'email_saliente'].map(
         (t) => `DELETE FROM ${t} WHERE pedido_id IN (${deLaClienta})`,
       ),
       `DELETE FROM email_saliente WHERE destinatario = '${EMAIL_CLIENTA}'`,

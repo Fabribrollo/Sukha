@@ -1,0 +1,10 @@
+---
+// Pestañas de un grupo de pantallas (Productos, Stock, Etiquetas…): van en el slot «secciones» de Panel, en lugar del título.
+interface Props { nombre: string; enlaces: (readonly [href: string, nombre: string])[]; actual: string }
+const { nombre, enlaces, actual } = Astro.props;
+---
+<nav aria-label={nombre} class="flex flex-1 gap-6 self-stretch overflow-x-auto max-lg:px-4 max-lg:pt-1 lg:-mb-px">
+	{enlaces.map(([href, texto]) => href === actual
+		? <a href={href} aria-current="page" class="flex min-h-14 flex-none items-center text-[19px] font-extrabold whitespace-nowrap shadow-[inset_0_-3px_0_var(--color-brand-500)]"><h1>{texto}</h1></a>
+		: <a href={href} class="flex min-h-14 flex-none items-center text-base font-medium whitespace-nowrap text-gray-500 hover:text-gray-900">{texto}</a>)}
+</nav>

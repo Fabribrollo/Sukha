@@ -1,0 +1,45 @@
+# Solo a mano (Actions > Migrar base > Run workflow). Anota el punto de restauración (Time Travel) y después aplica las migraciones pendientes.
+name: Migrar base
+
+on:
+  workflow_dispatch:
+    inputs:
+      destino:
+        description: "Base a migrar"
+        type: choice
+        options: [staging, produccion]
+        default: staging
+
+env:
+  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+jobs:
+  migrar:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.destino == 'produccion' && 'production' || 'staging' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      # Sin copia en GitHub: D1 Time Travel permite volver la base atrás hasta este punto. Si no se obtiene, no se migra.
+      - name: Punto de restauración
+        working-directory: apps/backend
+        run: |
+          if [ "${{ inputs.destino }}" = "produccion" ]; then DB=sukha; ENVF=""; else DB=sukha-staging; ENVF="--env staging"; fi
+          npx wrangler d1 time-travel info $DB $ENVF | tee /tmp/tt.txt
+          BM=$(grep -oE '[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{32}' /tmp/tt.txt | head -1)
+          [ -n "$BM" ] || { echo "::error::No pude obtener el punto de restauración. No se migra."; exit 1; }
+          {
+            echo "### Punto de restauración ($DB)"
+            echo "Bookmark: \`$BM\`"
+            echo "Para volver atrás:"
+            echo '```'
+            echo "npx wrangler d1 time-travel restore $DB $ENVF --bookmark=$BM"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Aplicar migraciones
+        working-directory: apps/backend
+        run: |
+          if [ "${{ inputs.destino }}" = "produccion" ]; then npm run db:migrate:prod; else npm run db:migrate:staging; fi

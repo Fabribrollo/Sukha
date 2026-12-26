@@ -1,87 +1,111 @@
 ---
-import { Banknote, CircleAlert, CircleCheck, CircleDollarSign, MailWarning, PackageOpen, ShoppingBag, TrendingUp, TriangleAlert, Undo2 } from '@lucide/astro';
-import Insignia from '../../components/panel/Insignia.astro';
-import Metrica from '../../components/panel/Metrica.astro';
-import Tarjeta from '../../components/panel/Tarjeta.astro';
+// Inicio: qué hay que hacer hoy, cuánto se vendió (local y online) y qué hay que reponer.
+import { ChevronRight, CircleCheck, ExternalLink, Hourglass, MailWarning, PackageOpen, Repeat2, ScanBarcode, ShoppingCart, TriangleAlert } from '@lucide/astro';
 import Vacio from '../../components/panel/Vacio.astro';
 import Panel from '../../layouts/Panel.astro';
 import { leer } from '../../lib/api';
-import { pesos } from '../../lib/panel';
+import { foto, pesos } from '../../lib/panel';
+import { diaIso } from '../../lib/periodo';
 
 export const prerender = false;
 
-const r = await leer(Astro.request, '/api/admin/resumen');
-const hoy = r.hoy;
-const total30 = r.porDia.reduce((s: number, d: any) => s + d.total_centavos, 0);
-const ventas30 = r.porDia.reduce((s: number, d: any) => s + d.pedidos, 0);
+// El período se elige solo en el celular; en la computadora es siempre hoy, con los últimos 7 días.
+const PERIODOS = [['hoy', 'Hoy'], ['7d', '7d'], ['1m', '1m'], ['1a', '1a']] as const;
+const periodo = PERIODOS.find(([p]) => p === Astro.url.searchParams.get('periodo'))?.[0] ?? '7d';
+const DIA = 86_400_000;
+const ultimos = (n: number) => Array.from({ length: n }, (_, i) => diaIso(Date.now() - (n - 1 - i) * DIA));
+const hoy = diaIso(Date.now());
+const largo = periodo === '1m' ? 30 : periodo === '1a' ? 365 : 7;
+const r = await leer<any>(Astro.request, `/api/admin/resumen?desde=${ultimos(largo)[0]}`);
+const p = r.pendientes;
 
-// Gráfico de barras de los últimos 14 días, incluidos los días sin ventas.
 const porDia = new Map<string, any>(r.porDia.map((d: any) => [d.dia, d]));
-const dias = Array.from({ length: 14 }, (_, i) => {
-  const fecha = new Date(Date.now() - (13 - i) * 86_400_000 - 3 * 3_600_000).toISOString().slice(0, 10);
-  return { fecha, etiqueta: `${fecha.slice(8)}/${fecha.slice(5, 7)}`, total: porDia.get(fecha)?.total_centavos ?? 0, ventas: porDia.get(fecha)?.pedidos ?? 0 };
-});
-const paraHacer = [
-  ['Transferencias por confirmar', hoy.transferencias_por_confirmar, '/admin/pedidos?estado=pendiente_pago', Banknote],
-  ['Por despachar', hoy.por_despachar, '/admin/pedidos?estado=pagado,en_preparacion', PackageOpen],
-  ['Pagos a revisar', hoy.a_revisar, '/admin/pedidos?estado=a_revisar', CircleAlert],
-  ['Post-venta abierta', hoy.solicitudes_abiertas, '/admin/solicitudes', Undo2],
-].filter(([, n]) => (n as number) > 0) as [string, number, string, any][];
-const maximo = Math.max(1, ...dias.map((d) => d.total));
+const delDia = (d: string) => ({ online: porDia.get(d)?.online_centavos ?? 0, local: porDia.get(d)?.local_centavos ?? 0 });
+const nombreDia = (d: string, largo: 'short' | 'narrow') => new Date(`${d}T12:00:00Z`).toLocaleDateString('es-AR', { weekday: largo, timeZone: 'UTC' });
+const semana = ultimos(7).map((d) => ({ d, ...delDia(d) }));
+const deHoy = semana[6];
+const maximo = Math.max(1, ...semana.map((x) => x.online + x.local));
+// En «1a» cada barra es un mes.
+const barras = periodo === '1a'
+  ? Object.entries(Object.groupBy(ultimos(365), (d) => d.slice(0, 7))).slice(-12).map(([m, dias]) => ({ nombre: new Date(`${m}-15T12:00:00Z`).toLocaleDateString('es-AR', { month: 'narrow', timeZone: 'UTC' }).toUpperCase(), total: dias!.reduce((n, d) => n + delDia(d).online + delDia(d).local, 0) }))
+  : ultimos(largo).map((d, i) => ({ nombre: periodo === '1m' ? (i % 5 === 4 ? String(Number(d.slice(8))) : '') : nombreDia(d, 'narrow').toUpperCase(), total: delDia(d).online + delDia(d).local }));
+const maximoCel = Math.max(1, ...barras.map((b) => b.total));
+const vendido = periodo === 'hoy' ? deHoy.online + deHoy.local : barras.reduce((n, b) => n + b.total, 0);
+
+const filas = [
+  ['Esperan el pago', p.esperan_pago, '/admin/pedidos?estado=pendiente_pago', Hourglass, 'bg-warning-50 text-warning-600'],
+  ['Pago con problema', p.a_revisar, '/admin/pedidos?estado=a_revisar', TriangleAlert, 'bg-error-50 text-error-600'],
+  ['Piden un cambio', p.solicitudes_abiertas, '/admin/pedidos?estado=cambios', Repeat2, 'bg-[#f0eeea]'],
+  ['Dejaron el carrito', Astro.locals.admin.carritos_pendientes ?? 0, '/admin/carritos', ShoppingCart, 'bg-[#f0eeea]'],
+] as [string, number, string, any, string][];
+const n = p.por_despachar;
 ---
 
-<Panel titulo="Inicio">
-	{/* Primero lo pendiente: solo aparece lo que tiene algo para hacer. */}
-	{paraHacer.length > 0 ? (
-		<div class="grid grid-cols-2 gap-4 xl:grid-cols-4">
-			{paraHacer.map(([etiqueta, valor, href, Icono]) => <Metrica apilada alerta etiqueta={etiqueta} valor={valor} href={href}><Icono aria-hidden="true" /></Metrica>)}
-		</div>
-	) : (
-		<Tarjeta><Vacio texto="Nada pendiente por ahora"><CircleCheck aria-hidden="true" /></Vacio></Tarjeta>
-	)}
+<Panel titulo="Hoy">
+	<Fragment slot="acciones">
+		<a href="/" target="_blank" rel="noopener" class="btn btn-secundario lg:w-11 lg:px-0!" title="Ver la tienda" aria-label="Ver la tienda"><ExternalLink class="size-5" aria-hidden="true" /><span class="lg:hidden">Ver tienda</span></a>
+		<a href="/admin/cobrar" class="btn btn-primario max-lg:hidden"><ScanBarcode class="size-[18px]" aria-hidden="true" />Cobrar en el local</a>
+	</Fragment>
 
-	<div class="grid grid-cols-2 gap-4 xl:grid-cols-4">
-		<Metrica apilada etiqueta="Ventas de hoy" valor={hoy.ventas}><ShoppingBag aria-hidden="true" /></Metrica>
-		<Metrica apilada etiqueta="Facturado hoy" valor={pesos(hoy.total_centavos)}><CircleDollarSign aria-hidden="true" /></Metrica>
-		<Metrica apilada etiqueta="Ventas en 30 días" valor={ventas30}><TrendingUp aria-hidden="true" /></Metrica>
-		<Metrica apilada etiqueta="Facturado en 30 días" valor={pesos(total30)}><Banknote aria-hidden="true" /></Metrica>
+	{p.emails_fallidos > 0 && <p class="bg-error-50 text-error-600 flex items-center gap-3 rounded-2xl p-4 font-semibold"><MailWarning class="size-5 flex-none" aria-hidden="true" />{p.emails_fallidos === 1 ? 'Un email no se pudo enviar.' : `${p.emails_fallidos} emails no se pudieron enviar.`}</p>}
+
+	<div class="grid items-stretch gap-2 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-x-10">
+		<div class="flex flex-col gap-4 rounded-3xl bg-brand-500 p-5 text-white lg:gap-[22px] lg:rounded-[28px] lg:px-[30px] lg:py-[26px]">
+			<div class="flex min-h-[100px] flex-1 items-center justify-between gap-2 lg:min-h-[152px]">
+				<div class="flex flex-col gap-1 lg:gap-3"><span class="text-[88px] leading-[0.85] font-extrabold tracking-[-0.04em] lg:text-[128px]">{n}</span><span class="text-base leading-[1.2] font-semibold text-[#ffe3d8] lg:text-[21px]">{n === 1 ? 'venta' : 'ventas'}<span class="max-lg:hidden"> online</span> para preparar</span></div>
+				<span class="flex flex-none [&>*+*]:-ml-8 lg:[&>*+*]:-ml-[42px]">{r.fotos.map((f: string, i: number) => <img src={foto(f, 'mediano')} alt="" class:list={['foto-prenda h-[100px] w-[72px] rounded-[14px] border-[3px] border-brand-500 lg:h-[152px] lg:w-28 lg:rounded-2xl', i === 3 && 'max-lg:hidden']} />)}</span>
+			</div>
+			<a href="/admin/pedidos" class="flex min-h-[52px] items-center justify-center gap-2.5 rounded-2xl bg-white text-[17px] font-bold text-gray-900 hover:bg-gray-100 lg:min-h-14 lg:text-lg">{n ? <PackageOpen class="size-[22px]" aria-hidden="true" /> : <CircleCheck class="size-[22px]" aria-hidden="true" />}{n ? 'Empezar a preparar' : 'Está todo preparado'}</a>
+		</div>
+		<nav aria-label="Pendientes" class="flex flex-col justify-center">
+			{filas.map(([nombre, cuantos, href, Icono, color]) => (
+				<a href={href} class:list={['flex min-h-[60px] items-center gap-3.5 border-b border-gray-300 hover:bg-gray-100 lg:min-h-[69px]', !cuantos && 'text-gray-500']}>
+					<span class:list={['flex size-[42px] flex-none items-center justify-center rounded-[13px] lg:size-11', color]}><Icono class="size-[22px]" aria-hidden="true" /></span>
+					<span class="flex-1 text-base font-medium lg:text-[17px]">{nombre}</span><span class="text-2xl leading-[1.2] font-extrabold lg:text-[26px]">{cuantos}</span><ChevronRight class="size-5 text-gray-500" aria-hidden="true" />
+				</a>
+			))}
+		</nav>
 	</div>
 
-	{hoy.emails_fallidos > 0 && (
-		<div class="border-error-500 bg-error-50 flex items-center gap-3 rounded-xl border p-4">
-			<MailWarning class="text-error-500 size-5 shrink-0" aria-hidden="true" />
-			<p class="text-sm text-gray-800">{hoy.emails_fallidos} emails no se pudieron enviar.</p>
+	<section class="flex flex-col gap-3.5 lg:hidden" aria-label="Vendido">
+		<div class="flex items-end justify-between gap-2">
+			<div class="flex flex-col gap-0.5"><span class="text-sm leading-[1.2] font-medium text-gray-500">Vendido</span><span class="text-[30px] leading-[1.2] font-extrabold tracking-[-0.02em] whitespace-nowrap">{pesos(vendido)}</span></div>
+			<nav class="segmentos" aria-label="Período">{PERIODOS.map(([v, nombre]) => <a href={`?periodo=${v}`} aria-current={v === periodo ? 'true' : undefined}>{nombre}</a>)}</nav>
 		</div>
-	)}
-
-	<Tarjeta titulo="Ventas, últimos 14 días">
-		<TrendingUp slot="icono" class="size-5 text-gray-400" aria-hidden="true" />
-		<div class="flex h-44 items-end gap-1.5 sm:gap-3" role="img" aria-label={`Facturación por día de los últimos 14 días. Total: ${pesos(dias.reduce((s, d) => s + d.total, 0))}`}>
-			{dias.map((d) => (
-				<div class="flex h-full flex-1 flex-col justify-end gap-1.5" title={`${d.etiqueta}: ${pesos(d.total)} en ${d.ventas} ventas`}>
-					<div class:list={['w-full rounded-t-md', d.total ? 'bg-brand-500' : 'bg-gray-100']} style={`height:${Math.max(3, Math.round((d.total / maximo) * 100))}%`}></div>
-					<span class="text-center text-[10px] text-gray-400 max-sm:[&:not(:nth-child(odd))]:invisible">{d.etiqueta.slice(0, 2)}</span>
-				</div>
-			))}
+		<div class:list={['flex items-end', barras.length > 12 ? 'gap-0.5' : 'gap-2']} role="img" aria-label={`Vendido: ${pesos(vendido)}`}>
+			{barras.map((b, i) => <span class="flex min-w-0 flex-1 flex-col items-center gap-1.5"><span class:list={['w-full', barras.length > 12 ? 'rounded-[3px]' : 'rounded-md', i === barras.length - 1 ? 'bg-brand-500' : 'bg-[#ead9d1]']} style={`height:${Math.max(3, Math.round((b.total / maximoCel) * 64))}px`}></span><span class:list={['h-4 text-xs whitespace-nowrap', i === barras.length - 1 ? 'font-bold' : 'font-medium text-gray-500']}>{b.nombre}</span></span>)}
 		</div>
-	</Tarjeta>
+	</section>
 
-	<Tarjeta titulo="Stock bajo" alRas>
-		<TriangleAlert slot="icono" class="text-warning-500 size-5" aria-hidden="true" />
-		{r.stockBajo.length === 0 ? <Vacio texto="Todo con stock suficiente"><PackageOpen aria-hidden="true" /></Vacio> : (
-			<div class="overflow-x-auto">
-				<table class="min-w-full">
-					<tbody class="divide-y divide-gray-100">
-						{r.stockBajo.map((v: any) => (
-							<tr>
-								<td class="td"><span class="font-medium text-gray-800">{v.producto}</span><br /><span class="text-theme-xs text-gray-500">{[v.talle, v.color].filter(Boolean).join(' · ')}</span></td>
-								<td class="td num">{v.stock === 0 ? <Insignia color="rojo">Agotado</Insignia> : <Insignia color="ambar">Quedan {v.stock}</Insignia>}</td>
-							</tr>
-						))}
-					</tbody>
-				</table>
+	<div class="grid gap-7 lg:mt-2 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-x-10">
+		<section class="flex flex-col gap-4 max-lg:hidden" aria-label="Vendido hoy">
+			<div class="flex items-end">
+				<div class="flex flex-col gap-1"><span class="text-sm leading-[1.2] font-semibold text-gray-500">Vendido hoy</span><span class="text-[46px] leading-[1.2] font-extrabold tracking-[-0.02em] whitespace-nowrap">{pesos(deHoy.online + deHoy.local)}</span></div>
+				{[['Local', deHoy.local, 'ml-10'], ['Online', deHoy.online, 'ml-7']].map(([nombre, total, margen]) => <div class:list={['flex flex-col gap-1', margen]}><span class="text-sm leading-[1.2] font-semibold text-gray-500">{nombre}</span><span class="text-2xl leading-[1.2] font-extrabold tracking-[-0.02em] whitespace-nowrap">{pesos(total as number)}</span></div>)}
+				<div class="ml-auto flex gap-[22px] text-sm font-semibold"><span class="flex items-center gap-2"><span class="size-3 rounded bg-brand-500"></span>Local</span><span class="flex items-center gap-2"><span class="size-3 rounded bg-[#d9a58f]"></span>Online</span></div>
 			</div>
-		)}
-	</Tarjeta>
-
+			<div class="flex items-end gap-2" role="img" aria-label={`Vendido en los últimos 7 días: ${semana.map((x) => `${nombreDia(x.d, 'short')} ${pesos(x.online + x.local)}`).join(', ')}`}>
+				{semana.map((x) => {
+					const alto = (v: number) => Math.round((v / maximo) * 190);
+					return (
+						<span class="flex flex-1 flex-col items-center gap-0.5" title={`Local ${pesos(x.local)} · Online ${pesos(x.online)}`}>
+							{x.online > 0 && <span class:list={['w-full bg-[#d9a58f]', x.local ? 'rounded-t-[5px]' : 'rounded-[5px]']} style={`height:${Math.max(2, alto(x.online))}px`}></span>}
+							{(x.local > 0 || !x.online) && <span class:list={['w-full', x.local ? 'bg-brand-500' : 'bg-gray-200', x.online ? 'rounded-b-[5px]' : 'rounded-[5px]']} style={`height:${Math.max(3, alto(x.local))}px`}></span>}
+							<span class="h-[18px] pt-1 text-xs font-semibold whitespace-nowrap text-gray-500 first-letter:uppercase">{x.d === hoy ? 'Hoy' : nombreDia(x.d, 'short').replace('.', '')}</span>
+						</span>
+					);
+				})}
+			</div>
+		</section>
+		<section>
+			<div class="flex min-h-11 items-center gap-2"><h2 class="flex-1 text-lg font-bold">Para reponer</h2>{r.reponer.length > 0 && <a href="/admin/stock?ver=pocos" class="btn btn-secundario">Ver {r.reponer[0].total}</a>}</div>
+			{r.reponer.length === 0 ? <Vacio texto="No falta nada"><PackageOpen aria-hidden="true" /></Vacio> : r.reponer.map((v: any) => (
+				<a href={`/admin/productos/${v.producto_id}`} class="flex items-center gap-3.5 border-b border-gray-300 py-2 hover:bg-gray-100">
+					{v.foto ? <img src={foto(v.foto)} alt="" class="foto-prenda h-[60px] w-12 rounded-[10px]" /> : <span class="foto-prenda h-[60px] w-12 rounded-[10px]"></span>}
+					<span class="flex min-w-0 flex-1 flex-col gap-[3px]"><span class="truncate text-base leading-[1.2] font-bold">{v.producto}</span><span class="text-sm leading-[1.2] font-medium text-gray-500">{[v.talle && `Talle ${v.talle}`, v.color].filter(Boolean).join(' · ')}</span></span>
+					<span class:list={['chip', v.stock ? 'bg-warning-50 text-warning-600' : 'bg-error-50 text-error-600']}>{v.stock === 0 ? 'Agotado' : v.stock === 1 ? 'Queda 1' : `Quedan ${v.stock}`}</span>
+				</a>
+			))}
+		</section>
+	</div>
 </Panel>

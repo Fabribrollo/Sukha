@@ -1,0 +1,72 @@
+---
+// Hoja de impresión: una etiqueta por página, para la impresora de rollo. Se imprime sola al abrirse.
+// ?i=<variante>:<cantidad>,… y &precio=no para sacar el precio.
+import { api, leer } from '../../../lib/api';
+import { detalle } from '../../../lib/cobro';
+import { barras128 } from '../../../lib/codigo128';
+import { pesos } from '../../../lib/formato';
+
+export const prerender = false;
+const MAXIMO = 300;
+const pedidas = new Map([...(Astro.url.searchParams.get('i') ?? '').matchAll(/(\d+):(\d+)/g)].map((m) => [Number(m[1]), Number(m[2])]));
+const conPrecio = Astro.url.searchParams.get('precio') !== 'no';
+const r = pedidas.size ? await api(Astro.request, `/api/admin/stock?ids=${[...pedidas.keys()].join(',')}`) : null;
+if (!r?.ok) return Astro.redirect('/admin/etiquetas');
+const [ancho, alto] = (await leer<{ etiqueta_tamano: string }>(Astro.request, '/api/admin/configuracion')).etiqueta_tamano.split('x');
+const variantes = ((await r.json()) as any).variantes.filter((v: any) => /^\d{6}$/.test(v.sku));
+const etiquetas = variantes.flatMap((v: any) => Array(Math.min(MAXIMO, pedidas.get(v.id)!)).fill(v)).slice(0, MAXIMO);
+---
+
+<!doctype html>
+<html lang="es-AR">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="robots" content="noindex" />
+		<title>Etiquetas</title>
+		<style>
+			* { box-sizing: border-box; margin: 0; }
+			body { background: #f5f4f1; font-family: Arial, sans-serif; }
+			nav { display: flex; align-items: center; gap: 12px; padding: 16px; font-size: 15px; font-weight: 700; }
+			nav a, nav button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; background: #fff; color: #1e1c19; font: inherit; line-height: 44px; text-decoration: none; cursor: pointer; }
+			nav button { background: #9c3d22; color: #fff; }
+			main { display: flex; flex-wrap: wrap; gap: 12px; padding: 0 16px 16px; }
+			.hoja { width: var(--ancho); height: var(--alto); padding: 1.5mm 2mm; background: #fff; color: #000; overflow: hidden; display: flex; flex-direction: column; align-items: center; text-align: center; line-height: 1.15; }
+			.nombre { width: 100%; font-size: 8pt; font-weight: 700; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+			.detalle { width: 100%; font-size: 8pt; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+			.precio { font-size: 11pt; font-weight: 700; }
+			/* 68 módulos de 0,375 mm (3 puntos justos a 203 dpi): las barras no quedan a medio punto. */
+			.barras { width: 25.5mm; flex: 1; min-height: 7mm; margin-top: auto; }
+			.codigo { font-size: 7pt; letter-spacing: 0.15em; }
+			@media print {
+				body { background: #fff; }
+				nav { display: none; }
+				main { display: block; padding: 0; }
+				.hoja { break-after: page; break-inside: avoid; }
+				.hoja:last-child { break-after: auto; }
+			}
+		</style>
+		<style is:inline set:html={`@page { size: ${ancho}mm ${alto}mm; margin: 0; } :root { --ancho: ${ancho}mm; --alto: ${alto}mm; }`} />
+	</head>
+	<body>
+		<nav><a href="/admin/stock">Volver a Stock</a><button type="button" data-imprimir>Imprimir {etiquetas.length}</button></nav>
+		<main>
+			{etiquetas.map((v: any) => {
+				const { barras, ancho: modulos } = barras128(v.sku);
+				return (
+					<section class="hoja">
+						<p class="nombre">{v.nombre}</p>
+						{detalle(v) && <p class="detalle">{detalle(v)}</p>}
+						{conPrecio && <p class="precio">{pesos(v.precio_centavos)}</p>}
+						<svg class="barras" viewBox={`0 0 ${modulos} 10`} preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true">{barras.map((b) => <rect x={b.x} y="0" width={b.ancho} height="10" />)}</svg>
+						<p class="codigo">{v.sku}</p>
+					</section>
+				);
+			})}
+		</main>
+		<script>
+			document.querySelector('[data-imprimir]')!.addEventListener('click', () => print());
+			addEventListener('load', () => print());
+		</script>
+	</body>
+</html>

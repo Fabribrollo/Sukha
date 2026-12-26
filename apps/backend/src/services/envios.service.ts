@@ -57,6 +57,12 @@ export function editarZona(db: Db, id: number, d: z.infer<typeof EdicionZona>) {
   });
 }
 
+// Envío gratis desde el mismo monto en todas las zonas; null lo apaga.
+export const envioGratis = async (db: Db, desdeCentavos: number | null) => {
+  await db.update(zonaEnvio).set({ gratisDesdeCentavos: desdeCentavos });
+  return { ok: true };
+};
+
 // Dos zonas del mismo correo y modalidad no pueden cubrir el mismo código postal:
 // si no, la clienta vería dos precios para la misma opción. La base no lo puede impedir, se valida acá.
 export async function agregarRango(db: Db, zonaId: number, d: z.infer<typeof NuevoRango>) {

@@ -1,153 +1,165 @@
 ---
-import { Check, ChevronLeft, ChevronRight, CreditCard, Download, Hand, Landmark, MapPin, MessageCircle, Plus, Search, ShoppingBag, Store, Truck } from '@lucide/astro';
-import { sinEmail } from '../../../../../backend/src/compartido';
-import IconoInstagram from '../../../components/tienda/IconoInstagram.astro';
-import Cantidad from '../../../components/panel/Cantidad.astro';
+// Ventas online: la lista por lo que hay que hacer y, al lado, la venta elegida. En el celular, primero la lista y después la venta.
+import { ArrowLeftRight, Download, Mail, PackageX, Plus, Search, ShoppingBag, Store, Truck, Undo2, X } from '@lucide/astro';
+import DetalleCambio from '../../../components/panel/DetalleCambio.astro';
+import DetalleVenta from '../../../components/panel/DetalleVenta.astro';
 import Estado from '../../../components/panel/Estado.astro';
-import Tarjeta from '../../../components/panel/Tarjeta.astro';
+import Paginas from '../../../components/panel/Paginas.astro';
 import Vacio from '../../../components/panel/Vacio.astro';
 import Panel from '../../../layouts/Panel.astro';
 import { api, leer } from '../../../lib/api';
-import { CANALES, ENTREGAS, ESTADOS, PAGOS, errorDe, fecha, pesos } from '../../../lib/panel';
+import { PEDIDOS_DE_CAMBIO, TRANSPORTES, centavos, dia, errorDe, foto, marcado, pesos, txt } from '../../../lib/panel';
 
 export const prerender = false;
 
-// «Confirmar transferencia» desde la fila: el mismo cambio de estado que el botón del detalle.
+const url = Astro.url;
+const PREPARAR = 'pagado,en_preparacion';
 let error = '';
 if (Astro.request.method === 'POST') {
   const f = await Astro.request.formData();
-  const r = await api(Astro.request, `/api/admin/pedidos/${Number(f.get('id'))}/estado`, { estado: 'pagado', nota: 'Transferencia confirmada desde la lista' });
-  if (r.ok) return Astro.redirect(`${Astro.url.pathname}${Astro.url.search}`, 303);
-  error = await errorDe(r);
+  const accion = String(f.get('accion') ?? '');
+  const solicitud = Number(f.get('solicitud'));
+  const venta = Number(f.get('id'));
+  const reembolso = accion === 'aprobada' ? centavos(f, 'reembolso') : undefined;
+  if (Number.isNaN(reembolso)) error = 'El monto a devolver no es válido.';
+  else {
+    const r = solicitud
+      ? accion === 'cambio'
+        ? await api(Astro.request, `/api/admin/solicitudes/${solicitud}/cambio`, { items: [...f].filter(([n]) => n.startsWith('item-')).map(([n, v]) => ({ pedidoItemId: Number(n.slice(5)), varianteId: Number(v) })) })
+        : await api(Astro.request, `/api/admin/solicitudes/${solicitud}`, { estado: accion, reembolsoCentavos: reembolso }, 'PATCH')
+      : accion === 'datos'
+        ? // El seguimiento se manda solo si el campo está en pantalla: así no se borra al guardar la factura o la nota.
+          await api(Astro.request, `/api/admin/pedidos/${venta}`, { numeroSeguimiento: f.has('numeroSeguimiento') ? txt(f, 'numeroSeguimiento') : undefined, facturaNumero: txt(f, 'facturaNumero'), notaInterna: txt(f, 'notaInterna') }, 'PATCH')
+        : await api(Astro.request, `/api/admin/pedidos/${venta}/estado`, { estado: f.get('estado'), nota: txt(f, 'nota'), numeroSeguimiento: txt(f, 'numeroSeguimiento'), devolverStock: marcado(f, 'devolverStock'), devolverPlata: marcado(f, 'devolverPlata') });
+    if (r.ok) {
+      const a = new URLSearchParams(url.searchParams);
+      a.set(solicitud ? 'solicitud' : 'venta', String(solicitud || venta));
+      a.set('ok', '');
+      return Astro.redirect(`${url.pathname}?${a}`, 303);
+    }
+    error = await errorDe(r);
+  }
 }
 
-const estado = Astro.url.searchParams.get('estado') ?? '';
-const q = Astro.url.searchParams.get('q') ?? '';
-const pagina = Number(Astro.url.searchParams.get('pagina')) || 1;
-// Período: desde el comienzo de hoy (hora de Argentina) o los últimos 7 / 30 días.
-const PERIODOS = [['', 'Todo'], ['hoy', 'Hoy'], ['7', '7 días'], ['30', '30 días']] as const;
-const periodo = Astro.url.searchParams.get('periodo') ?? '';
-const desde =
-  periodo === 'hoy' ? `${new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10)}T00:00:00-03:00`
-  : periodo === '7' || periodo === '30' ? new Date(Date.now() - Number(periodo) * 86_400_000).toISOString()
-  : '';
-const consulta = new URLSearchParams({ ...(estado && { estado }), ...(q && { q }), ...(desde && { desde }), pagina: String(pagina) });
-const [pedidos, conteos] = await Promise.all([leer<any[]>(Astro.request, `/api/admin/pedidos?${consulta}`), leer<Record<string, number>>(Astro.request, '/api/admin/pedidos/conteos')]);
-const totalPedidos = Object.values(conteos).reduce((a, b) => a + b, 0);
+const q = url.searchParams.get('q')?.trim() ?? '';
+const estado = url.searchParams.get('estado') || (q ? 'todas' : PREPARAR);
+const enCambios = estado === 'cambios';
+const pagina = Math.max(1, Number(url.searchParams.get('pagina')) || 1);
+// Período de la búsqueda: desde el comienzo de hoy (hora de Argentina) o los últimos días.
+const PERIODOS = [['', 'Todo'], ['hoy', 'Hoy'], ['7', '7d'], ['30', '1m']] as const;
+const periodo = url.searchParams.get('periodo') ?? '';
+const desde = periodo === 'hoy' ? `${new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10)}T00:00:00-03:00` : periodo === '7' || periodo === '30' ? new Date(Date.now() - Number(periodo) * 86_400_000).toISOString() : '';
 
-const enlace = (cambios: Record<string, string>) => {
-  const p = new URLSearchParams({ ...(estado && { estado }), ...(q && { q }), ...(periodo && { periodo }), ...cambios });
-  for (const [clave, valor] of [...p]) if (!valor) p.delete(clave);
-  return `/admin/pedidos?${p}`;
+const [ventas, conteos, solicitudes, config] = await Promise.all([
+  enCambios ? [] : leer<any[]>(Astro.request, `/api/admin/pedidos?${new URLSearchParams({ ...(estado !== 'todas' && { estado }), ...(q && { q }), ...(desde && { desde }), ...(estado === PREPARAR && { orden: 'viejas' }), pagina: String(pagina) })}`),
+  leer<Record<string, number>>(Astro.request, '/api/admin/pedidos/conteos'),
+  leer<any[]>(Astro.request, `/api/admin/solicitudes${enCambios ? '' : '?estado=abierta'}`),
+  leer<any>(Astro.request, '/api/admin/configuracion'),
+]);
+const cerradas = url.searchParams.has('cerradas');
+const abiertas = solicitudes.filter((s) => s.estado === 'abierta');
+const cambios = cerradas ? solicitudes.filter((s) => s.estado !== 'abierta') : abiertas;
+const cuantas = (e: string) => e.split(',').reduce((n, x) => n + (conteos[x] ?? 0), 0);
+const grupos = [
+  ['pendiente_pago', 'Sin pagar', cuantas('pendiente_pago'), 'text-warning-600'],
+  [PREPARAR, 'Preparar', cuantas(PREPARAR), ''],
+  ['a_revisar', 'Revisar', cuantas('a_revisar'), 'text-error-600'],
+  ['enviado,listo_para_retirar', 'Enviadas', cuantas('enviado,listo_para_retirar'), ''],
+  ['cambios', 'Cambios', abiertas.length, ''],
+] as const;
+
+// En la computadora se ve la primera; en el celular, solo si se la tocó.
+const tocada = Number(url.searchParams.get(enCambios ? 'solicitud' : 'venta')) || 0;
+const elegida = tocada || (enCambios ? cambios : ventas)[0]?.id;
+const respuesta = elegida ? await api(Astro.request, `/api/admin/${enCambios ? 'solicitudes' : 'pedidos'}/${elegida}`) : null;
+const detalle: any = respuesta?.ok ? await respuesta.json() : null;
+const enDetalle = Boolean(tocada && detalle);
+
+const con = (cambios: Record<string, string>) => {
+  const s = new URLSearchParams(url.searchParams);
+  s.delete('ok');
+  for (const [k, x] of Object.entries(cambios)) if (x) s.set(k, x); else s.delete(k);
+  return `/admin/pedidos?${s}`;
 };
+const volver = con({ venta: '', solicitud: '' });
+const entrega = (v: any) => (v.metodo_entrega === 'retiro' ? 'Retira en el local' : `${TRANSPORTES[v.transporte] ?? 'Envío'} a ${v.metodo_entrega === 'sucursal' ? 'sucursal' : 'domicilio'}`);
+const cuando = (v: any) => (v.estado === 'pendiente_pago' ? `Reservada hasta el ${dia(v.reserva_vence_en)}` : v.pagado_en ? `Pagó el ${dia(v.pagado_en)}` : `Compró el ${dia(v.creado_en)}`);
+const iconoCambio: Record<string, any> = { arrepentimiento: Undo2, cambio: ArrowLeftRight, devolucion: PackageX };
 const hoy = new Date().toISOString().slice(0, 10);
 const haceUnMes = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
-const iconoEntrega: Record<string, any> = { domicilio: Truck, sucursal: MapPin, retiro: Store };
-const pestana = (activa: boolean) => ['rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap transition', activa ? 'bg-white text-gray-900 shadow-theme-xs' : 'text-gray-500 hover:text-gray-700'];
+const fila = 'flex items-center gap-3.5 border-b border-gray-300 px-4 py-3 hover:bg-gray-100 lg:px-6 lg:aria-[current=true]:bg-gray-100';
 ---
 
-<Panel titulo="Ventas" error={error}>
-	<a slot="acciones" href="/admin/pedidos/nuevo" class="btn btn-primario"><Plus class="size-4" aria-hidden="true" />Nuevo pedido</a>
-	<details slot="acciones" class="relative">
-		<summary class="btn btn-secundario"><Download class="size-4" aria-hidden="true" />Exportar</summary>
-		<form method="get" action="/api/admin/pedidos/exportar" class="shadow-theme-lg absolute right-0 z-10 mt-2 w-64 space-y-3 rounded-xl border border-gray-200 bg-white p-4">
-			<div data-rango="fecha" data-etiqueta="Fechas">
-				<input type="date" name="desde" value={haceUnMes} required class="campo" />
-				<input type="date" name="hasta" value={hoy} required class="campo" />
+<Panel titulo="Ventas online" libre ficha={enDetalle}>
+	<div class="flex flex-1 max-lg:flex-col">
+		<section class:list={['flex flex-col lg:w-[430px] lg:flex-none', enDetalle && 'max-lg:hidden']}>
+			<header class="relative z-2 flex min-h-15 items-center gap-2 px-4 pt-4 lg:min-h-[66px] lg:gap-2.5 lg:px-6 lg:pt-[22px]">
+				<h1 class="flex-1 text-[32px] leading-[1.1] font-extrabold tracking-[-0.02em] lg:text-[30px]">Ventas<span class="max-lg:hidden"> online</span></h1>
+				<details data-menu>
+					<summary aria-label="Buscar" title="Buscar" class="flex size-11 cursor-pointer items-center justify-center rounded-[14px] bg-gray-100 hover:bg-[#ebe8e2] lg:size-10 lg:rounded-xl"><Search class="size-5" aria-hidden="true" /></summary>
+					<div class="flex w-[290px] flex-col gap-3.5 p-4!">
+						<form method="get" role="search" class="flex flex-col gap-2.5">
+							<input type="search" name="q" value={q} maxlength="80" placeholder="Número, nombre o email" aria-label="Número, nombre o email" class="campo" />
+							<div class="segmentos" role="radiogroup" aria-label="Período">{PERIODOS.map(([v, n]) => <label class="flex-1 justify-center has-[:checked]:bg-white has-[:checked]:font-bold has-[:checked]:text-gray-900"><input type="radio" name="periodo" value={v} checked={v === periodo} class="sr-only" />{n}</label>)}</div>
+							<button class="btn btn-tinta"><Search class="size-[18px]" aria-hidden="true" />Buscar en todas</button>
+							<input type="hidden" name="estado" value="todas" />
+						</form>
+						<form method="get" action="/api/admin/pedidos/exportar" class="flex flex-col gap-2.5 border-t border-gray-300 pt-3.5">
+							<div data-rango="fecha" data-etiqueta="Fechas"><input type="date" name="desde" value={haceUnMes} required class="campo" /><input type="date" name="hasta" value={hoy} required class="campo" /></div>
+							<button class="btn btn-secundario"><Download class="size-[18px]" aria-hidden="true" />Bajar la planilla</button>
+						</form>
+					</div>
+				</details>
+				<a href="/admin/pedidos/nuevo" class="btn btn-tinta"><Plus class="size-[18px]" aria-hidden="true" />Nueva</a>
+			</header>
+			{error && !enDetalle && <p role="alert" class="bg-error-50 text-error-600 mx-4 mt-4 rounded-2xl p-4 font-semibold lg:mx-6">{error}</p>}
+			<nav aria-label="Qué hay que hacer" class="flex gap-2 px-4 pt-4 pb-2 lg:gap-1.5 lg:px-6 lg:pt-[18px] lg:pb-3.5">
+				{grupos.map(([e, nombre, n, color]) => (
+					<a href={`/admin/pedidos?estado=${e}`} aria-current={e === estado ? 'true' : undefined} class:list={['flex min-h-16 min-w-0 flex-1 basis-0 flex-col items-center justify-center gap-px rounded-2xl lg:rounded-[14px]', e === estado ? 'bg-gray-900 text-white' : 'bg-gray-100 hover:bg-[#ebe8e2]', e === 'cambios' && !n && !enCambios && 'max-lg:hidden']}>
+						<span class:list={['text-[22px] leading-[1.3] font-extrabold', e !== estado && n > 0 && color]}>{n}</span><span class="text-[13px] leading-[1.3] font-semibold whitespace-nowrap">{nombre}</span>
+					</a>
+				))}
+			</nav>
+			{estado === 'todas' && <p class="flex items-center justify-between gap-2 px-4 pt-2 pb-3 font-semibold lg:px-6"><span class="truncate">{q ? `«${q}»` : 'Todas las ventas'}{periodo && ` · ${PERIODOS.find(([v]) => v === periodo)?.[1] ?? ''}`}</span><a href="/admin/pedidos" class="flex size-10 flex-none items-center justify-center rounded-xl bg-gray-100 hover:bg-[#ebe8e2]" title="Sacar la búsqueda" aria-label="Sacar la búsqueda"><X class="size-[18px]" aria-hidden="true" /></a></p>}
+			{(enCambios ? cambios : ventas).length === 0 && <Vacio texto={enCambios ? (cerradas ? 'Todavía no hay cambios cerrados' : 'Nadie pidió cambios') : q ? 'Ninguna venta coincide' : 'Nada por acá'}><ShoppingBag aria-hidden="true" /></Vacio>}
+			{ventas.map((v) => {
+				const Icono = v.metodo_entrega === 'retiro' ? Store : v.transporte === 'correo_argentino' ? Mail : Truck;
+				return (
+					<a href={con({ venta: String(v.id) })} class={fila} aria-current={v.id === detalle?.id ? 'true' : undefined} data-venta={v.id}>
+						<span class="relative flex-none">
+							{v.foto ? <img src={foto(v.foto)} alt="" loading="lazy" class="foto-prenda h-20 w-16 rounded-[14px] lg:h-[70px] lg:w-14 lg:rounded-xl" /> : <span class="foto-prenda block h-20 w-16 rounded-[14px] lg:h-[70px] lg:w-14 lg:rounded-xl"></span>}
+							{v.unidades > 1 && <span class="absolute -right-1.5 -bottom-1 flex h-7 min-w-7 items-center justify-center rounded-full border-2 border-white bg-gray-900 text-[13px] font-bold text-white lg:h-[26px] lg:min-w-[26px]">+{v.unidades - 1}</span>}
+						</span>
+						<span class="flex min-w-0 flex-1 flex-col gap-1">
+							<span class="flex justify-between gap-2 text-[17px] leading-[1.2] lg:text-base"><span class="truncate font-bold">{v.nombre}</span><span class="font-extrabold whitespace-nowrap">{pesos(v.total_centavos)}</span></span>
+							<span class="flex items-center gap-1.5 text-sm text-gray-500"><Icono class="size-4 flex-none" aria-hidden="true" />{entrega(v)}</span>
+							<span class="flex items-center justify-between gap-2 text-[13px] leading-[1.2] font-medium text-gray-500">{cuando(v)}{estado === 'todas' && <Estado estado={v.estado} />}</span>
+						</span>
+					</a>
+				);
+			})}
+			{enCambios && cambios.map((s) => {
+				const Icono = iconoCambio[s.tipo];
+				return (
+					<a href={con({ solicitud: String(s.id) })} class:list={[fila, 'gap-4! py-4!']} aria-current={s.id === detalle?.id ? 'true' : undefined} data-solicitud={s.id}>
+						<span class="flex size-12 flex-none items-center justify-center rounded-[14px] bg-[#f0eeea]"><Icono class="size-6" aria-hidden="true" /></span>
+						<span class="flex min-w-0 flex-col gap-[3px]"><span class="text-[17px] leading-[1.2] font-bold">{PEDIDOS_DE_CAMBIO[s.tipo]}</span><span class="text-sm leading-[1.2] font-medium text-gray-500">{s.nombre} · {dia(s.creado_en)}</span></span>
+					</a>
+				);
+			})}
+			{enCambios && <a href={`/admin/pedidos?estado=cambios${cerradas ? '' : '&cerradas'}`} class="self-center py-4 font-semibold text-gray-500 hover:text-gray-900">{cerradas ? 'Ver los abiertos' : 'Ver los cerrados'}</a>}
+			{!enCambios && <div class="py-4 empty:hidden"><Paginas pagina={pagina} hayMas={ventas.length === 50} antes="Anteriores" despues="Siguientes" /></div>}
+		</section>
+		<section class:list={['hoja min-w-0 flex-1!', !enDetalle && 'max-lg:hidden']}>
+			<div class:list={['hoja-fija flex flex-col gap-4 max-lg:pb-28 lg:min-h-dvh lg:gap-[22px] lg:px-8 lg:pt-[22px] lg:pb-7']}>
+				{error && <p role="alert" class="bg-error-50 text-error-600 rounded-2xl p-4 font-semibold max-lg:m-4 max-lg:mb-0">{error}</p>}
+				{detalle && (enCambios ? <DetalleCambio solicitud={detalle} volver={volver} /> : <DetalleVenta venta={detalle} config={config} volver={volver} />)}
 			</div>
-			<button class="btn btn-primario w-full"><Download class="size-4" aria-hidden="true" />Descargar Excel</button>
-		</form>
-	</details>
-
-	<nav class="flex gap-1 overflow-x-auto rounded-xl bg-gray-100 p-1" aria-label="Filtrar por estado">
-		<a href={enlace({ estado: '', pagina: '' })} aria-current={!estado ? 'page' : undefined} class:list={pestana(!estado)}>Todas<Cantidad n={totalPedidos} /></a>
-		{Object.entries(ESTADOS).map(([valor, nombre]) => (
-			<a href={enlace({ estado: valor, pagina: '' })} aria-current={estado === valor ? 'page' : undefined} class:list={pestana(estado === valor)}>{nombre}<Cantidad n={conteos[valor]} /></a>
-		))}
-	</nav>
-
-	<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-		<nav class="flex gap-2 overflow-x-auto" aria-label="Período">
-			{PERIODOS.map(([valor, nombre]) => (
-				<a href={enlace({ periodo: valor, pagina: '' })} aria-current={periodo === valor ? 'page' : undefined} class:list={['rounded-full border px-3 py-1 text-sm font-medium whitespace-nowrap transition', periodo === valor ? 'border-brand-500 bg-brand-50 text-brand-600' : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300']}>{nombre}</a>
-			))}
-		</nav>
-		<form method="get" class="relative sm:w-72" role="search">
-			{estado && <input type="hidden" name="estado" value={estado} />}
-			{periodo && <input type="hidden" name="periodo" value={periodo} />}
-			<Search class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-gray-400" aria-hidden="true" />
-			<input type="search" name="q" value={q} placeholder="Número, nombre o email" aria-label="Buscar ventas" class="campo pl-10" />
-		</form>
+		</section>
 	</div>
-
-	<Tarjeta alRas>
-		{pedidos.length === 0 ? <Vacio texto="No hay ventas con este filtro"><ShoppingBag aria-hidden="true" /></Vacio> : (
-			<div class="overflow-x-auto">
-				<table class="tabla-tarjetas min-w-full">
-					<thead class="border-b border-gray-100">
-						<tr><th class="th">Pedido</th><th class="th">Clienta</th><th class="th">Estado</th><th class="th">Pago y entrega</th><th class="th num">Total</th></tr>
-					</thead>
-					<tbody class="divide-y divide-gray-100">
-						{pedidos.map((p) => {
-							const Entrega = iconoEntrega[p.metodo_entrega];
-							const Pago = p.metodo_pago === 'transferencia' ? Landmark : CreditCard;
-							return (
-								<tr class="cursor-pointer hover:bg-gray-50" data-href={`/admin/pedidos/${p.id}`}>
-									<td class="td"><a href={`/admin/pedidos/${p.id}`} class="text-brand-500 font-medium hover:underline">{p.numero}</a><br /><span class="text-theme-xs text-gray-500">{fecha(p.creado_en)}</span>
-										{/* En la primera columna para que se vea en el celular, donde la tabla se corta a la derecha. */}
-										{p.estado === 'pendiente_pago' && p.metodo_pago === 'transferencia' && (
-											<form method="post" class="mt-2" data-confirmar={`¿Confirmar que llegó la transferencia de ${p.numero} por ${pesos(p.total_centavos)}?`}>
-												<input type="hidden" name="id" value={p.id} />
-												<button class="btn btn-secundario hover:text-success-600 px-2.5 py-1 text-xs whitespace-nowrap"><Check class="size-4" aria-hidden="true" />Confirmar transferencia</button>
-											</form>
-										)}
-									</td>
-									<td class="td"><span class="font-medium text-gray-800">{p.nombre}</span><br /><span class="text-theme-xs text-gray-500">{sinEmail(p.email) ? p.telefono : p.email}</span></td>
-									<td class="td"><Estado estado={p.estado} /></td>
-									<td class="td">
-										<span class="flex items-center gap-3 text-gray-500">
-											{CANALES[p.canal] && <span title={CANALES[p.canal]}>{p.canal === 'whatsapp' ? <MessageCircle class="size-5 text-purple-500" aria-label={CANALES[p.canal]} /> : p.canal === 'instagram' ? <IconoInstagram class="size-5 text-purple-500" /> : <Hand class="size-5 text-purple-500" aria-label={CANALES[p.canal]} />}</span>}
-											<span title={PAGOS[p.metodo_pago]}><Pago class="size-5" aria-label={PAGOS[p.metodo_pago]} /></span>
-											<span title={ENTREGAS[p.metodo_entrega]}><Entrega class="size-5" aria-label={ENTREGAS[p.metodo_entrega]} /></span>
-										</span>
-									</td>
-									<td class="td num font-medium text-gray-800">{pesos(p.total_centavos)}</td>
-								</tr>
-							);
-						})}
-					</tbody>
-				</table>
-			</div>
-		)}
-	</Tarjeta>
-
-	{(pagina > 1 || pedidos.length === 50) && (
-		<div class="flex justify-end gap-2">
-			{pagina > 1 && <a class="btn btn-secundario" href={enlace({ pagina: String(pagina - 1) })}><ChevronLeft class="size-4" aria-hidden="true" />Anteriores</a>}
-			{pedidos.length === 50 && <a class="btn btn-secundario" href={enlace({ pagina: String(pagina + 1) })}>Siguientes<ChevronRight class="size-4" aria-hidden="true" /></a>}
-		</div>
-	)}
 </Panel>
 
+<script src="../../../scripts/menu.ts"></script>
+<script src="../../../scripts/alta.ts"></script>
 <script src="../../../scripts/rango-fechas.ts"></script>
-<script>
- import { confirmar } from '../../../scripts/dialogo-panel';
- const aprobados = new WeakSet<HTMLFormElement>();
-	// Toda la fila abre el detalle; los enlaces y botones internos siguen yendo a lo suyo.
-	document.querySelectorAll<HTMLTableRowElement>('tr[data-href]').forEach((fila) =>
-		fila.addEventListener('click', (e) => {
-			if ((e.target as HTMLElement).closest('a, button, input, select, label')) return;
-			if (e.ctrlKey || e.metaKey) window.open(fila.dataset.href, '_blank');
-			else location.href = fila.dataset.href!;
-		}),
-	);
-	// Confirmar transferencia: se pregunta antes, porque le manda a la clienta el email de pago aprobado.
-	document.querySelectorAll<HTMLFormElement>('form[data-confirmar]').forEach((f) =>
-		f.addEventListener('submit', async (e) => {
-      if (aprobados.has(f)) return;
-      e.preventDefault();
-      const boton = e.submitter;
-      if (await confirmar(f.dataset.confirmar ?? '¿Confirmar pago?')) { aprobados.add(f); f.requestSubmit(boton as HTMLButtonElement | null); }
-		}),
-	);
-</script>
+<script src="../../../scripts/ventas-online.ts"></script>

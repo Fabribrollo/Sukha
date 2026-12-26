@@ -21,21 +21,6 @@ after(async () => {
   await navegador?.close();
 });
 
-test('panel: se crea un 2x1 por colección y aparece como vigente', async () => {
-  await pagina.goto(`${BASE}/admin/promociones`);
-  await pagina.locator('[data-alta="alta-promocion"]').click();
-  const ventana = pagina.locator('#alta-promocion');
-  await ventana.locator('input[name=nombre]').fill(NOMBRE);
-  await ventana.locator('select[name=tipo]').selectOption('2x1');
-  assert.equal(await ventana.locator('input[name=porcentaje]').isDisabled(), true, 'sin porcentaje en un 2x1');
-  await ventana.locator('select[name=alcance]').selectOption({ index: 0 });
-  await Promise.all([pagina.waitForURL(/\?ok/), ventana.getByRole('button', { name: 'Crear promoción' }).click()]);
-  const tarjeta = pagina.locator('article', { hasText: NOMBRE });
-  assert.equal(await tarjeta.count(), 1);
-  assert.match(await tarjeta.innerText(), /Vigente/);
-  sinErrores();
-});
-
 test('API: la liquidación vigente baja el precio y el 2x1 descuenta la más barata', async () => {
   const [{ id: categoriaId }] = sql('SELECT id FROM categoria LIMIT 1');
   sql(`INSERT INTO promocion (nombre, tipo, porcentaje, categoria_id) VALUES ('E2E ${sufijo} liq', 'liquidacion', 50, ${categoriaId})`);

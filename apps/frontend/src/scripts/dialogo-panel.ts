@@ -1,6 +1,6 @@
 // Diálogos del panel: texto seguro, foco contenido y Escape para cancelar.
 let abierto = false;
-function abrir(mensaje: string, inicial?: string): Promise<string | null> {
+function abrir(mensaje: string, inicial?: string, aviso = false): Promise<string | null> {
   if (abierto) return Promise.resolve(null);
   abierto = true;
   return new Promise((resolver) => {
@@ -12,7 +12,7 @@ function abrir(mensaje: string, inicial?: string): Promise<string | null> {
     const titulo = document.createElement('h2');
     titulo.id = 'dialogo-panel-titulo';
     titulo.className = 'mb-3 text-lg font-semibold text-gray-800';
-    titulo.textContent = inicial === undefined ? 'Confirmar acción' : 'Cambiar nombre';
+    titulo.textContent = aviso ? 'Atención' : inicial === undefined ? 'Confirmar acción' : 'Cambiar nombre';
     const texto = document.createElement('p');
     texto.id = 'dialogo-panel-mensaje';
     texto.className = 'mb-5 whitespace-pre-line text-sm text-gray-600';
@@ -31,16 +31,17 @@ function abrir(mensaje: string, inicial?: string): Promise<string | null> {
     cancelar.type = 'button'; cancelar.className = 'btn btn-secundario'; cancelar.textContent = 'Cancelar';
     cancelar.addEventListener('click', () => dialogo.close());
     const aceptar = document.createElement('button');
-    aceptar.type = 'submit'; aceptar.className = 'btn btn-primario'; aceptar.textContent = inicial === undefined ? 'Confirmar' : 'Guardar nombre';
+    aceptar.type = 'submit'; aceptar.className = 'btn btn-primario'; aceptar.textContent = aviso ? 'Entendido' : inicial === undefined ? 'Confirmar' : 'Guardar nombre';
     form.addEventListener('submit', (e) => { e.preventDefault(); dialogo.close('aceptar'); });
-    acciones.append(cancelar, aceptar); form.append(acciones); dialogo.append(titulo, texto, form);
+    acciones.append(...(aviso ? [aceptar] : [cancelar, aceptar])); form.append(acciones); dialogo.append(titulo, texto, form);
     dialogo.addEventListener('close', () => {
       const resultado = dialogo.returnValue === 'aceptar' ? (inicial === undefined ? '' : entrada.value) : null;
       dialogo.remove(); abierto = false; anterior?.focus(); resolver(resultado);
     }, { once: true });
     document.body.append(dialogo); dialogo.showModal();
-    if (inicial === undefined) cancelar.focus(); else { entrada.focus(); entrada.select(); }
+    if (aviso) aceptar.focus(); else if (inicial === undefined) cancelar.focus(); else { entrada.focus(); entrada.select(); }
   });
 }
 export const confirmar = async (mensaje: string) => (await abrir(mensaje)) !== null;
+export const avisar = (mensaje: string) => abrir(mensaje, undefined, true);
 export const pedirTexto = (mensaje: string, inicial: string) => abrir(mensaje, inicial);

@@ -1,4 +1,5 @@
 // Utilidades de las páginas del panel: leer formularios, mostrar montos y fechas, nombres de estados.
+import { pesos as montoCorto } from './formato';
 import { TRANSICIONES } from '../../../backend/src/compartido';
 
 // ───────────── Formularios ─────────────
@@ -29,15 +30,17 @@ export async function errorDe(r: Response) {
 // ───────────── Cómo se muestran las cosas ─────────────
 
 export const pesos = (c: number | null | undefined) =>
-  c == null ? '' : `$ ${(c / 100).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  c == null ? '' : montoCorto(c);
 // Para precargar un campo de precio: 1850050 → "18500,50"
 export const enCampo = (c: number | null | undefined) => (c == null ? '' : (c / 100).toFixed(2).replace('.', ','));
 
-const ZONA = 'America/Argentina/Cordoba';
+export const ZONA = 'America/Argentina/Cordoba';
 export const fecha = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleString('es-AR', { timeZone: ZONA, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
 export const dia = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleDateString('es-AR', { timeZone: ZONA, day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
+export const hora = (iso: string | null | undefined) =>
+  iso ? new Date(iso).toLocaleTimeString('es-AR', { timeZone: ZONA, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '';
 // Fecha ISO → valor para <input type="datetime-local"> en hora de Argentina (UTC-3, sin horario de verano).
 export const paraCampoFecha = (iso: string | null | undefined) =>
   iso ? new Date(new Date(iso).getTime() - 3 * 3_600_000).toISOString().slice(0, 16) : '';
@@ -70,20 +73,14 @@ export const ACCIONES: Record<string, string> = {
   a_revisar: 'Dejar a revisar',
 };
 
+// Lo que puede pedir una clienta después de comprar.
+export const PEDIDOS_DE_CAMBIO: Record<string, string> = { cambio: 'Quiere cambiar el talle', devolucion: 'Quiere devolver la prenda', arrepentimiento: 'Se arrepintió de la compra' };
 export const ENTREGAS: Record<string, string> = { domicilio: 'Envío a domicilio', sucursal: 'Envío a sucursal', retiro: 'Retiro en persona' };
 export const PAGOS: Record<string, string> = { mercadopago: 'Mercado Pago', transferencia: 'Transferencia' };
 // Ventas cargadas a mano en el panel (las de la tienda son «web» y no llevan marca).
 export const CANALES: Record<string, string> = { whatsapp: 'WhatsApp', instagram: 'Instagram', otro: 'Venta manual' };
 export const TRANSPORTES: Record<string, string> = { correo_argentino: 'Correo Argentino', andreani: 'Andreani' };
 export const ESTADOS_PRODUCTO: Record<string, string> = { borrador: 'Borrador', publicado: 'Publicado', oculto: 'Oculto' };
-export const MOVIMIENTOS: Record<string, string> = {
-  carga: 'Carga',
-  reserva: 'Reserva de pedido',
-  liberacion: 'Reserva liberada',
-  devolucion: 'Devolución',
-  ajuste: 'Ajuste',
-  venta_local: 'Venta en el local',
-};
 
 export const foto = (clave: string | null | undefined, tamano = 'chico') => (clave ? `/api/imagenes/${clave}/${tamano}.webp` : null);
 

@@ -1,0 +1,43 @@
+---
+import { Download, Wallet } from '@lucide/astro';
+import ChipCierre from '../../../components/panel/ChipCierre.astro';
+import Periodo from '../../../components/panel/Periodo.astro';
+import Vacio from '../../../components/panel/Vacio.astro';
+import Panel from '../../../layouts/Panel.astro';
+import { leer } from '../../../lib/api';
+import { pesos } from '../../../lib/formato';
+import { dia, ZONA } from '../../../lib/panel';
+import { periodoDe } from '../../../lib/periodo';
+
+export const prerender = false;
+const p = periodoDe(Astro.url.searchParams, '1m');
+const filtro = new URLSearchParams({ desde: p.desde, hasta: p.hasta });
+const { cierres } = await leer(Astro.request, `/api/admin/local/cierres?${filtro}`);
+const diferencia = cierres.reduce((n: number, k: any) => n + k.diferencia_centavos, 0);
+const semana = (iso: string) => { const s = new Date(iso).toLocaleDateString('es-AR', { timeZone: ZONA, weekday: 'long' }); return s[0].toUpperCase() + s.slice(1); };
+---
+
+<Panel titulo="Cierres de caja" volver={{ href: '/admin/caja', texto: 'Caja' }}>
+	<a slot="acciones" href={`/api/admin/local/cierres.csv?${filtro}`} download class="btn btn-secundario"><Download class="size-[18px]" aria-hidden="true" />Exportar</a>
+	<Periodo {...p} />
+	<div class="flex flex-col gap-1">
+		<span class="text-sm leading-[1.2] font-semibold text-gray-500">{p.periodo === '1m' ? 'Diferencia del mes' : 'Diferencia'}</span>
+		<span class="text-[40px] leading-[1.2] font-extrabold tracking-[-0.02em] whitespace-nowrap lg:text-[52px]">{diferencia < 0 ? '− ' : diferencia > 0 ? '+ ' : ''}{pesos(Math.abs(diferencia))}</span>
+		<span class="leading-[1.2] font-medium text-gray-500">en {cierres.length === 1 ? '1 cierre' : `${cierres.length} cierres`}</span>
+	</div>
+	{cierres.length === 0 ? <Vacio texto="Sin cierres en estas fechas"><Wallet aria-hidden="true" /></Vacio> : (
+		<div class="flex flex-col" style="--columnas:170px 140px 150px 150px minmax(0,1fr) 110px">
+			<div class="lista-cabeza"><span>Día</span><span>Vendido</span><span>Tendría que haber</span><span>Contaste</span><span>Resultado</span><span>Cerró</span></div>
+			{cierres.map((k: any) => (
+				<div class="lista-fila">
+					<span class="flex flex-col gap-[3px] leading-[1.2] max-md:w-full"><span class="text-base font-bold">{dia(k.cerrada_en)}</span><span class="text-sm font-medium text-gray-500">{semana(k.cerrada_en)}</span></span>
+					<span class="text-[17px] font-extrabold whitespace-nowrap">{pesos(k.vendido_centavos)}</span>
+					<span class="text-base font-medium text-gray-500 max-md:hidden">{pesos(k.esperado_centavos)}</span>
+					<span class="text-base font-medium text-gray-500 max-md:hidden">{pesos(k.contado_centavos)}</span>
+					<span class="flex flex-wrap items-center gap-x-2.5 gap-y-1"><ChipCierre diferencia={k.diferencia_centavos} />{k.nota && <span class="text-sm font-medium text-gray-500">{k.nota}</span>}</span>
+					<span class="truncate font-medium text-gray-500">{k.cerro}</span>
+				</div>
+			))}
+		</div>
+	)}
+</Panel>

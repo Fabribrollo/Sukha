@@ -38,6 +38,7 @@ export function mejorar(select: HTMLSelectElement) {
   const etiqueta = select.id ? document.querySelector<HTMLLabelElement>(`label[for="${select.id}"]`) : null;
   entrada.id = `${id}-entrada`;
   if (etiqueta) etiqueta.htmlFor = entrada.id;
+  else if (select.ariaLabel) entrada.ariaLabel = select.ariaLabel;
 
   // Colores: el círculo con el tono (opción con data-hex) a la izquierda del nombre elegido.
   const circulo = document.createElement('span');

@@ -1,0 +1,128 @@
+---
+import { Clock, Download, Minus, PackagePlus, Plus, Shirt } from '@lucide/astro';
+import Buscador from '../../../components/panel/Buscador.astro';
+import CatalogoNav from '../../../components/panel/CatalogoNav.astro';
+import Filtros from '../../../components/panel/Filtros.astro';
+import IconoMovimiento from '../../../components/panel/IconoMovimiento.astro';
+import Paginas from '../../../components/panel/Paginas.astro';
+import Prenda from '../../../components/panel/Prenda.astro';
+import Vacio from '../../../components/panel/Vacio.astro';
+import Panel from '../../../layouts/Panel.astro';
+import { leer } from '../../../lib/api';
+import { detalle } from '../../../lib/cobro';
+import { pesos } from '../../../lib/formato';
+import { dia, hora } from '../../../lib/panel';
+
+export const prerender = false;
+const p = Astro.url.searchParams;
+const q = (p.get('q') ?? '').trim().slice(0, 80);
+const ver = ['agotados', 'pocos'].includes(p.get('ver') ?? '') ? p.get('ver')! : '';
+const pagina = Math.max(1, Number(p.get('pagina')) || 1);
+const [s, movimientos] = await Promise.all([
+  leer(Astro.request, `/api/admin/stock?${new URLSearchParams({ q, ver, pagina: String(pagina) })}`),
+  leer<any[]>(Astro.request, '/api/admin/stock/ultimos'),
+]);
+---
+
+<Panel titulo="Stock" hoja={400}>
+	<CatalogoNav slot="secciones" actual="stock" />
+	<a slot="acciones" href="/admin/stock/movimientos" class="btn btn-secundario"><Clock class="size-[18px]" aria-hidden="true" />Movimientos</a>
+	<a slot="acciones" href="/admin/stock/ingreso" class="btn btn-primario"><PackagePlus class="size-[18px]" aria-hidden="true" />Llegó mercadería</a>
+
+	<Buscador escanear alto="h-[59px]" texto="Escaneá la etiqueta o buscá la prenda" q={q} conservar={{ ver }} />
+	<Filtros etiqueta="Filtrar el stock" ver={ver} opciones={[['agotados', 'Agotados', s.agotados], ['pocos', 'Quedan pocos', s.pocos], ['', 'Todo', s.unidades]]} />
+	{s.variantes.length === 0 ? <Vacio texto={q ? 'Ninguna prenda coincide' : 'No hay prendas acá'}><Shirt aria-hidden="true" /></Vacio> : (
+		<div class="flex flex-col" data-umbral={s.umbral} style="--columnas:minmax(0,1fr) 110px 160px;--alto:76px">
+			<div class="lista-cabeza"><span>Prenda</span><span>Código</span><span>Hay</span></div>
+			{s.variantes.map((v: any) => {
+				const nombre = [v.nombre, detalle(v)].filter(Boolean).join(' ');
+				return (
+					<div class="lista-fila">
+						<a href={`/admin/productos/${v.producto_id}`} class="min-w-0 max-md:w-full"><Prenda clave={v.foto} nombre={v.nombre} detalle={detalle(v)} /></a>
+						<span class="text-[15px] font-medium text-gray-500">{v.sku}</span>
+						<span class="flex items-center gap-1 max-md:ml-auto" data-variante={v.id}>
+							<button type="button" data-paso="-1" aria-label={`Restar una: ${nombre}`} class="flex size-10 flex-none cursor-pointer items-center justify-center rounded-[11px] bg-gray-100 hover:bg-[#ebe8e2] disabled:opacity-40"><Minus class="size-[17px]" aria-hidden="true" /></button>
+							<input value={v.stock} data-guardado={v.stock} inputmode="numeric" maxlength="5" autocomplete="off" aria-label={`Hay de ${nombre}`} class="campo-stock" />
+							<button type="button" data-paso="1" aria-label={`Sumar una: ${nombre}`} class="flex size-10 flex-none cursor-pointer items-center justify-center rounded-[11px] bg-gray-100 hover:bg-[#ebe8e2] disabled:opacity-40"><Plus class="size-[17px]" aria-hidden="true" /></button>
+						</span>
+					</div>
+				);
+			})}
+		</div>
+	)}
+	<Paginas pagina={pagina} hayMas={s.hayMas} antes="Anteriores" despues="Ver más" />
+
+	<Fragment slot="hoja">
+		<div class="flex flex-col gap-1"><span class="text-sm leading-[1.2] font-semibold text-gray-500">Prendas en total</span><span data-total class="text-[56px] leading-[1.2] font-extrabold tracking-[-0.02em]">{s.unidades}</span></div>
+		<div class="flex flex-col gap-3.5 rounded-[20px] bg-gray-100 p-[22px] text-base">
+			<span class="flex items-baseline justify-between gap-3 font-medium text-gray-500"><span>Lo que costó</span><span class="whitespace-nowrap">{pesos(s.costo_centavos)}</span></span>
+			<span class="flex items-baseline justify-between gap-3 font-extrabold"><span>A precio de venta</span><span class="whitespace-nowrap">{pesos(s.venta_centavos)}</span></span>
+			{s.sin_costo > 0 && <span class="text-sm font-medium text-gray-500">{s.sin_costo === 1 ? 'Falta el costo de 1 prenda' : `Falta el costo de ${s.sin_costo} prendas`}</span>}
+		</div>
+		<h2 class="flex min-h-9 items-center text-lg font-bold">Últimos movimientos</h2>
+		<div class="flex flex-col">
+			{movimientos.length === 0 && <span class="font-medium text-gray-500">Todavía no hay</span>}
+			{movimientos.map((m) => (
+				<div class="flex min-h-[63px] items-center gap-3 border-b border-gray-300">
+					<IconoMovimiento que={m.que} class="size-5" />
+					<span class="flex min-w-0 flex-1 flex-col gap-[3px]"><span class="leading-[1.2] font-bold">{m.que}</span><span class="text-sm leading-[1.2] font-medium text-gray-500">{dia(m.fecha)} {hora(m.fecha)}</span></span>
+					<span class:list={['text-base font-extrabold whitespace-nowrap', m.cantidad > 0 && 'text-success-600']}>{m.cantidad > 0 ? '+' : '−'} {Math.abs(m.cantidad)}</span>
+				</div>
+			))}
+		</div>
+		<a href="/api/admin/productos/exportar" download class="btn btn-secundario self-start"><Download class="size-[18px]" aria-hidden="true" />Exportar el stock</a>
+	</Fragment>
+</Panel>
+
+<script>
+	import { avisar } from '../../../scripts/dialogo-panel';
+
+	// Corregir a mano: se guarda solo, un momento después del último toque. Se manda la diferencia y no el total, así una venta
+	// que entra mientras tanto no se pisa.
+	const umbral = Number(document.querySelector<HTMLElement>('[data-umbral]')?.dataset.umbral);
+	const total = document.querySelector<HTMLElement>('[data-total]')!;
+	let pendientes = 0;
+	for (const caja of document.querySelectorAll<HTMLElement>('[data-variante]')) {
+		const campo = caja.querySelector('input')!;
+		let espera = 0;
+		let cola = Promise.resolve();
+		const pintar = () => {
+			const n = Number(campo.value);
+			campo.dataset.nivel = n === 0 ? 'cero' : n <= umbral ? 'pocos' : '';
+			caja.querySelector<HTMLButtonElement>('[data-paso="-1"]')!.disabled = n === 0;
+		};
+		const guardar = async () => {
+			const cantidad = Number(campo.value) - Number(campo.dataset.guardado);
+			if (!cantidad) return;
+			try {
+				const r = await fetch(`/api/admin/variantes/${caja.dataset.variante}/stock`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tipo: 'ajuste', cantidad }) });
+				const datos = await r.json().catch(() => null);
+				if (!r.ok) throw new Error(datos?.error ?? 'No se pudo guardar. Probá de nuevo.');
+				const tocado = Number(campo.value) - Number(campo.dataset.guardado) - cantidad; // lo que se tocó mientras guardaba
+				total.textContent = String(Number(total.textContent) + cantidad);
+				campo.dataset.guardado = String(datos.stock);
+				campo.value = String(Math.max(0, datos.stock + tocado));
+			} catch (e) {
+				campo.value = campo.dataset.guardado!;
+				await avisar(e instanceof TypeError ? 'No hay conexión: el cambio no se guardó.' : (e as Error).message);
+			}
+			pintar();
+		};
+		const programar = (ms: number) => {
+			if (!espera) pendientes++;
+			clearTimeout(espera);
+			espera = window.setTimeout(() => { espera = 0; cola = cola.then(guardar).finally(() => { pendientes--; }); }, ms);
+			pintar();
+		};
+		caja.addEventListener('click', (e) => {
+			const paso = Number((e.target as HTMLElement).closest<HTMLElement>('[data-paso]')?.dataset.paso);
+			if (!paso) return;
+			campo.value = String(Math.max(0, Number(campo.value) + paso));
+			programar(600);
+		});
+		campo.addEventListener('focus', () => campo.select());
+		campo.addEventListener('change', () => { campo.value = /^\d+$/.test(campo.value.trim()) ? String(Number(campo.value)) : campo.dataset.guardado!; programar(0); });
+		pintar();
+	}
+	addEventListener('beforeunload', (e) => { if (pendientes) e.preventDefault(); });
+</script>

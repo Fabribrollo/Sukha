@@ -16,6 +16,7 @@ tiendaRoutes.use('*', limitePublico, bodyLimit({ maxSize: MAX_BYTES_JSON }));
 tiendaRoutes.get('/tienda', tienda.tienda);
 tiendaRoutes.get('/portada', tienda.portada);
 tiendaRoutes.get('/cabecera', tienda.cabecera);
+tiendaRoutes.get('/links', tienda.links);
 tiendaRoutes.get('/redireccion', tienda.redireccion);
 tiendaRoutes.get('/catalogo/filtros', tienda.filtros);
 tiendaRoutes.get('/catalogo/productos', tienda.productos);

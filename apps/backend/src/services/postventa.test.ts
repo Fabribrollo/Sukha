@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from 'vitest';
 import { armarEmail } from './emails.service';
 import { leerConfiguracion } from './configuracion.service';
 import { cargarPedido } from './pedidos.service';
-import { crearSolicitud } from './postventa.service';
+import { aprobarCambio, crearSolicitud } from './postventa.service';
 
 // D1 de prueba sobre SQLite en memoria con las migraciones reales (como en pagos-raros.test.ts).
 const { readFileSync, readdirSync } = await import('node:fs' as string);
@@ -66,4 +66,25 @@ test('un cambio no manda el email del arrepentimiento', async () => {
   const r = await crearSolicitud(env, 'tok', { tipo: 'cambio', motivo: 'Talle', items: [] });
   expect(r.codigo).toBeNull();
   expect(emails('arrepentimiento_recibido')).toHaveLength(0);
+});
+
+test('cambio: vuelve al stock lo que tenía, toma lo nuevo y la venta queda con la prenda nueva', async () => {
+  base.db.exec(`INSERT INTO talle (id, nombre) VALUES (901, 'M9'), (902, 'L9');
+    INSERT INTO variante (id, producto_id, talle_id, sku, stock) VALUES (1, 77, 901, '900001', 0), (2, 77, 902, '900002', 1);`);
+  const { id } = await crearSolicitud(env, 'tok', { tipo: 'cambio', motivo: 'Me quedó chico', items: [{ pedidoItemId: 1, cantidad: 1 }] });
+  await expect(aprobarCambio(base.d1, 1, id, [{ pedidoItemId: 1, varianteId: 99 }])).rejects.toThrow('Elegí por cuál');
+  await aprobarCambio(base.d1, 1, id, [{ pedidoItemId: 1, varianteId: 2 }]);
+  expect(base.db.prepare('SELECT id, stock FROM variante ORDER BY id').all()).toEqual([{ id: 1, stock: 1 }, { id: 2, stock: 0 }]);
+  expect(base.db.prepare('SELECT variante_id, talle, sku, cantidad FROM pedido_item ORDER BY id').all()).toEqual([
+    { variante_id: 1, talle: null, sku: 'R1', cantidad: 1 },
+    { variante_id: 2, talle: 'L9', sku: '900002', cantidad: 1 },
+  ]);
+  await expect(aprobarCambio(base.d1, 1, id, [{ pedidoItemId: 1, varianteId: 1 }])).rejects.toThrow('ya se resolvió');
+
+  // Cambia la que le quedaba por la misma: las dos quedan en un solo renglón. Sin stock no se mueve nada.
+  base.db.exec("UPDATE solicitud_postventa SET estado = 'resuelta'");
+  const otra = await crearSolicitud(env, 'tok', { tipo: 'cambio', motivo: null, items: [{ pedidoItemId: 1, cantidad: 1 }] });
+  base.db.exec('UPDATE variante SET stock = 1 WHERE id = 2');
+  await aprobarCambio(base.d1, 1, otra.id, [{ pedidoItemId: 1, varianteId: 2 }]);
+  expect(base.db.prepare('SELECT variante_id, cantidad FROM pedido_item').all()).toEqual([{ variante_id: 2, cantidad: 2 }]);
 });

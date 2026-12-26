@@ -1,5 +1,6 @@
-// Panel de categorías: ocultar/mostrar con el interruptor y editar en una ventana. El orden del menú se define en Tienda → Cabecera.
+// Panel de categorías: ordenar arrastrando y editar en una ventana. El orden del menú se define en Diseño de la tienda → Cabecera.
 
+import { ordenable } from './ordenable';
 import { recortar } from './recorte';
 import { aWebp } from './webp';
 
@@ -16,23 +17,20 @@ async function pedir(ruta: string, metodo: 'PUT' | 'PATCH', cuerpo: unknown) {
   if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? 'No se pudo guardar.');
 }
 
-// ───────────── Visibilidad ─────────────
-for (const casilla of document.querySelectorAll<HTMLInputElement>('input[data-activa]')) {
-  casilla.addEventListener('change', async () => {
-    const item = casilla.closest<HTMLElement>('li[data-id]')!;
-    const visible = casilla.checked;
-    casilla.disabled = true;
-    item.dataset.oculta = String(!visible);
-    try {
-      await pedir(`/api/admin/categorias/${item.dataset.id}`, 'PATCH', { activa: visible });
-      avisar(visible ? 'Categoría visible en la tienda.' : 'Categoría oculta de la tienda.');
-    } catch (e) {
-      casilla.checked = !visible;
-      item.dataset.oculta = String(visible);
-      avisar(e instanceof Error ? e.message : 'No se pudo guardar.', true);
-    } finally { casilla.disabled = false; }
+// ───────────── Orden: se guarda solo al soltar ─────────────
+const lista = document.querySelector<HTMLElement>('[data-orden-categorias]');
+if (lista)
+  ordenable(lista, {
+    asa: '[data-asa]',
+    guardar: async (ids) => {
+      try {
+        await pedir('/api/admin/categorias/orden', 'PUT', { ids });
+        avisar('Orden guardado.');
+      } catch (e) {
+        avisar(e instanceof Error ? e.message : 'No se pudo guardar.', true);
+      }
+    },
   });
-}
 
 // ───────────── Editar ─────────────
 const ventana = document.querySelector<HTMLDialogElement>('#editar-categoria');
@@ -115,12 +113,12 @@ if (ventana) {
         const img = document.createElement('img');
         img.src = '/api/imagenes/' + clave + '/mediano.webp';
         img.alt = '';
-        img.className = 'size-full object-cover group-data-[oculta=true]/item:opacity-50';
+        img.className = 'size-full object-cover object-[50%_25%]';
         zona.prepend(img);
       } else {
         const texto = document.createElement('span');
         texto.dataset.sinFoto = '';
-        texto.className = 'flex size-full items-center justify-center text-sm text-gray-400';
+        texto.className = 'text-sm font-medium';
         texto.textContent = 'Sin foto';
         zona.prepend(texto);
       }

@@ -1,13 +1,12 @@
 ---
 // Textos de la tienda y legales: se elige uno a la izquierda y se edita a la derecha, como las plantillas de email. Arriba,
-// todo lo que falta completar antes de publicar (datos vacíos de Configuración y marcas [COMPLETAR]/[CONTADOR]).
+// cuántos datos faltan antes de publicar (datos vacíos de Configuración y marcas [COMPLETAR]/[CONTADOR]).
 // «Restaurar el original» vuelve al texto de lib/textos.ts. Guardar el original sin cambios lo deja como "sin editar",
 // así una mejora futura del texto original le llega sola.
-import { ChevronDown, CircleAlert, CircleCheck, ExternalLink, GripVertical, Pencil, Plus, RotateCcw, Save, Trash2 } from '@lucide/astro';
-import BarraGuardado from '../../components/panel/BarraGuardado.astro';
-import Insignia from '../../components/panel/Insignia.astro';
-import Tarjeta from '../../components/panel/Tarjeta.astro';
+import { ArrowRight, Bold, Braces, Check, ChevronDown, CircleHelp, ClipboardList, ExternalLink, GripVertical, Italic, Link, List, Pencil, Plus, RotateCcw, Save, Trash2, X } from '@lucide/astro';
+import TiendaNav from '../../components/panel/TiendaNav.astro';
 import Panel from '../../layouts/Panel.astro';
+import { cuantosFaltan, faltantes } from '../../lib/ajustes';
 import { api, leer } from '../../lib/api';
 import type { Tienda } from '../../lib/formato';
 import { errorDe } from '../../lib/panel';
@@ -72,13 +71,10 @@ const lista = TEXTOS.map((t) => {
 });
 const actual = lista.find((t) => t.clave === Astro.url.searchParams.get('t')) ?? lista[0];
 
-// El pie también necesita los datos del comercio y el QR de Data Fiscal, aunque no estén en ningún texto.
-const faltanPie = [
-  !tienda.comercio.razonSocial && 'Nombre y apellido o razón social (en Configuración › Datos del comercio)',
-  !tienda.comercio.cuit && 'CUIT (en Configuración › Datos del comercio)',
-  !tienda.comercio.dataFiscalUrl && 'Link del QR de Data Fiscal (en Configuración › Datos del comercio)',
-].filter(Boolean) as string[];
-const resumen = [...lista.filter((t) => t.faltan.length).map((t) => ({ nombre: t.nombre, clave: t.clave as string | null, faltan: t.faltan })), ...(faltanPie.length ? [{ nombre: 'Pie de la tienda', clave: null, faltan: faltanPie }] : [])];
+// Los datos vacíos se completan en /admin/faltan. Las marcas [COMPLETAR] y [CONTADOR] están escritas en un texto: el botón lleva a ese texto.
+const datosQueFaltan = faltantes(config).length;
+const marcas = lista.map((t) => ({ clave: t.clave, n: (t.texto.match(/\[(COMPLETAR|CONTADOR)[^\]]*\]/g) ?? []).length })).filter((t) => t.n);
+const faltan = datosQueFaltan + marcas.reduce((n, t) => n + t.n, 0);
 // Cada variable se puede editar acá mismo: se guarda en Configuración, que es de donde la toman todos los textos.
 // «claves» es la clave de configuración que cambia; el horario de retiro se arma en Envíos y no se escribe a mano.
 type Editable = { claves: string; tipo: 'text' | 'email' | 'number'; actual: unknown; ayuda?: string };
@@ -98,83 +94,52 @@ const EDITABLES: Record<string, Editable> = {
   aviso_cuotas: { claves: 'cuotas', tipo: 'number', actual: config.cuotas_sin_interes ? config.cuotas_cantidad : 0, ayuda: 'Cantidad de cuotas sin interés. 0 = sin cuotas.' },
 };
 const variables = Object.entries(VARIABLES).map(([clave, v]) => ({ clave, descripcion: v.descripcion, valor: v.valor(tienda), editable: EDITABLES[clave] }));
+variables.sort((a, b) => Number(Boolean(a.valor)) - Number(Boolean(b.valor)));
 const preguntas = textoDe('contenido_preguntas_frecuentes', config);
+const falta = (n: number) => (n === 1 ? 'Falta 1' : `Faltan ${n}`);
+const boton = 'flex size-11 cursor-pointer items-center justify-center rounded-xl bg-gray-100 hover:bg-[#ebe8e2] lg:size-10';
 ---
 
 <Panel titulo="Textos y legales" error={error}>
-	<div class="space-y-5">
-		<Tarjeta titulo={resumen.length ? 'Antes de publicar, falta completar' : 'Todo completo'}>
-			{resumen.length ? <CircleAlert slot="icono" class="text-warning-500 size-5" aria-hidden="true" /> : <CircleCheck slot="icono" class="text-success-500 size-5" aria-hidden="true" />}
-			{resumen.length ? (
-				<div class="space-y-4">
-					<p class="text-sm text-gray-600">
-						Los datos de Configuración se completan una vez en <a href="/admin/configuracion" class="text-brand-500 underline">Configuración</a> y aparecen solos en todos los textos. Las marcas [COMPLETAR] y [CONTADOR] se reemplazan escribiendo en el texto. Mientras falten, la tienda las muestra resaltadas.
-					</p>
-					<div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-						{resumen.map((r) => (
-							<div>
-								<h3 class="mb-1 text-sm font-medium text-gray-800">{r.clave ? <a href={`?t=${r.clave}`} class="hover:text-brand-500 underline">{r.nombre}</a> : r.nombre}</h3>
-								<ul class="list-disc space-y-0.5 pl-5 text-sm text-gray-600">{r.faltan.map((f) => <li>{f}</li>)}</ul>
-							</div>
-						))}
-					</div>
-				</div>
-			) : (
-				<p class="text-sm text-gray-600">Los textos no tienen datos vacíos ni marcas pendientes. Igual conviene que el contador los revise antes de lanzar.</p>
-			)}
-		</Tarjeta>
+	<TiendaNav slot="secciones" actual="/admin/textos" />
+	<Fragment slot="acciones">
+		<a href={actual.ruta} target="_blank" rel="noopener" title="Ver en la tienda" aria-label="Ver en la tienda" class="flex size-11 flex-none items-center justify-center rounded-xl bg-gray-100 hover:bg-[#ebe8e2]"><ExternalLink class="size-5" aria-hidden="true" /></a>
+		<button type="button" data-guardar class="btn btn-primario max-lg:flex-1"><Check class="size-[18px]" aria-hidden="true" />Guardar</button>
+	</Fragment>
 
-		<div class="grid grid-cols-1 gap-5 xl:grid-cols-[18rem_minmax(0,1fr)]">
-			<nav aria-label="Textos">
-				<ul class="space-y-1">
-					{lista.map((t) => (
-						<li>
-							<a href={`?t=${t.clave}`} aria-current={t.clave === actual.clave ? 'page' : undefined} class:list={['flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-sm transition', t.clave === actual.clave ? 'border-brand-200 bg-brand-50 text-brand-700 font-medium' : 'border-transparent text-gray-700 hover:bg-gray-100']}>
-								<span>{t.nombre}</span>
-								{t.faltan.length > 0 ? <Insignia color="ambar">Faltan {t.faltan.length}</Insignia> : t.editado && <Insignia color="azul">Editado</Insignia>}
-							</a>
-						</li>
-					))}
-				</ul>
-			</nav>
+	{faltan > 0 && (
+		<div class="bg-warning-50 text-warning-600 flex min-h-[84px] items-center gap-4 rounded-[22px] px-[26px] py-5 max-lg:px-4">
+			<ClipboardList class="size-[34px] flex-none" aria-hidden="true" />
+			<p class="flex-1 text-2xl leading-[1.2] font-extrabold max-lg:text-lg">{cuantosFaltan(faltan)}</p>
+			<a href={datosQueFaltan ? '/admin/faltan' : `?t=${marcas[0].clave}`} class="btn btn-tinta"><ArrowRight class="size-[18px]" aria-hidden="true" />Completar</a>
+		</div>
+	)}
 
-			<div class="grid grid-cols-1 gap-5 2xl:grid-cols-[minmax(0,1fr)_20rem]">
-				<Tarjeta titulo={actual.nombre}>
-					<a slot="acciones" href={actual.ruta} target="_blank" rel="noopener" class="btn btn-secundario"><ExternalLink class="size-4" aria-hidden="true" />Ver en la tienda</a>
-					<form method="post" class="space-y-4" data-pendiente={actual.nombre} autocomplete="off">
-						<input type="hidden" name="clave" value={actual.clave} />
-						{esPreguntas(actual.clave) ? (
-							<div class="space-y-3">
-								{/* Una pregunta por fila: se toca para editarla, se arrastra (o flechas sobre el asa) para ordenarla. */}
-								<ol data-preguntas class="space-y-2">
-									{preguntas.map((q, i) => (
-										<li data-id={i} class="flex items-start gap-1 rounded-xl border border-gray-200 bg-white p-1">
-											<button type="button" data-asa class="btn-icono shrink-0 cursor-grab" title="Arrastrá para mover, o usá las flechas" aria-label="Mover la pregunta (flechas arriba y abajo)"><GripVertical class="size-4" aria-hidden="true" /></button>
-											<details class="group min-w-0 flex-1">
-												<summary class="flex cursor-pointer list-none items-center gap-2 py-2 pr-2 text-sm font-medium text-gray-800 [&::-webkit-details-marker]:hidden">
-													<span data-titulo class="min-w-0 flex-1 truncate">{q.pregunta}</span>
-													<ChevronDown class="size-4 shrink-0 text-gray-400 transition group-open:rotate-180" aria-hidden="true" />
-												</summary>
-												<div class="space-y-3 pt-1 pr-2 pb-2">
-													<label class="block"><span class="etiqueta">Pregunta</span><input name="pregunta" value={q.pregunta} required data-texto class="campo" /></label>
-													<label class="block"><span class="etiqueta">Respuesta</span><textarea name="respuesta" rows="4" required data-texto class="campo h-auto py-2.5 text-sm leading-relaxed">{q.respuesta}</textarea></label>
-													<details class="group/borrar flex justify-end">
-														<summary class="btn btn-peligro-suave group-open/borrar:hidden" title="Borrar" aria-label="Borrar la pregunta"><Trash2 class="size-4" aria-hidden="true" /></summary>
-														<button type="button" data-borrar class="btn btn-peligro"><Trash2 class="size-4" aria-hidden="true" />¿Borrar?</button>
-													</details>
-												</div>
-											</details>
-										</li>
-									))}
-								</ol>
-								<button type="button" data-agregar-pregunta class="btn btn-secundario"><Plus class="size-4" aria-hidden="true" />Agregar pregunta</button>
-							</div>
-						) : (
-							<textarea name="texto" rows="22" data-texto aria-label={`Texto de ${actual.nombre}`} class="campo h-auto py-3 font-mono text-sm leading-relaxed">{actual.texto}</textarea>
-						)}
-						<details class="rounded-xl bg-gray-50 px-4 py-3 text-sm text-gray-600">
-							<summary class="cursor-pointer font-medium text-gray-700">Cómo dar formato</summary>
-							<ul class="mt-2 list-disc space-y-1 pl-5">
+	<div class="flex flex-1 gap-8 max-lg:flex-col max-lg:gap-5">
+		<select data-ir class="campo font-bold lg:hidden" aria-label="Qué texto editar">
+			{lista.map((t) => <option value={t.clave} selected={t.clave === actual.clave}>{t.nombre}{t.faltan.length ? ` (${falta(t.faltan.length)})` : ''}</option>)}
+		</select>
+		<nav aria-label="Textos" class="w-[300px] flex-none max-lg:hidden">
+			{lista.map((t) => (
+				<a href={`?t=${t.clave}`} aria-current={t.clave === actual.clave ? 'page' : undefined} class="flex min-h-[54px] items-center gap-2 border-b border-gray-300 px-3.5 text-[15px] leading-[1.3] font-medium hover:bg-gray-100 aria-[current=page]:bg-gray-100 aria-[current=page]:font-bold">
+					<span class="min-w-0 flex-1">{t.nombre}</span>
+					{t.faltan.length > 0 ? <span class="chip bg-warning-50 text-warning-600">{falta(t.faltan.length)}</span> : <Check class="text-success-600 size-[18px] flex-none" aria-label="Completo" />}
+				</a>
+			))}
+		</nav>
+
+		<form method="post" class="flex min-w-0 flex-1 flex-col gap-4" data-pendiente={actual.nombre} autocomplete="off">
+			<input type="hidden" name="clave" value={actual.clave} />
+			<h2 class="text-[26px] leading-[1.2] font-extrabold max-lg:hidden">{actual.nombre}</h2>
+			<div class="flex flex-wrap items-center gap-1.5">
+				{([['negrita', 'Negrita', Bold], ['cursiva', 'Cursiva', Italic], ['lista', 'Lista', List], ['link', 'Link', Link]] as const)
+					.filter(([k]) => k !== 'lista' || !esPreguntas(actual.clave))
+					.map(([k, nombre, Icono]) => <button type="button" data-formato={k} title={nombre} aria-label={nombre} class={boton}><Icono class="size-[19px]" aria-hidden="true" /></button>)}
+				<button type="button" data-alta="datos" title="Insertar un dato de la tienda" aria-label="Insertar un dato de la tienda" class={boton}><Braces class="size-[19px]" aria-hidden="true" /></button>
+				<details class="group relative">
+					<summary title="Cómo dar formato" aria-label="Cómo dar formato" class:list={[boton, 'list-none [&::-webkit-details-marker]:hidden']}><CircleHelp class="size-[19px]" aria-hidden="true" /></summary>
+					<div class="shadow-theme-lg absolute top-12 right-0 z-20 w-72 rounded-2xl border border-gray-300 bg-white p-4 text-sm">
+						<ul class="list-disc space-y-1 pl-5">
 								{esPreguntas(actual.clave) ? (
 									<li>En la respuesta, dejá una línea en blanco entre párrafos.</li>
 								) : (
@@ -183,53 +148,87 @@ const preguntas = textoDe('contenido_preguntas_frecuentes', config);
 										<li><code>## Título</code> arma un subtítulo y las líneas que empiezan con <code>- </code> arman una lista.</li>
 									</>
 								)}
-								<li><code>**texto**</code> va en negrita y <code>[texto](/contacto)</code> es un link.</li>
-								<li>Los datos entre llaves, como <code>{'{{cuit}}'}</code>, se completan solos con lo cargado en Configuración.</li>
+								<li><code>**texto**</code> va en negrita, <code>*texto*</code> en cursiva y <code>[texto](/contacto)</code> es un link.</li>
+								<li>Los datos entre llaves, como <code>{'{{cuit}}'}</code>, se completan solos con lo cargado en Ajustes.</li>
 							</ul>
-						</details>
-						<div class="flex flex-wrap items-center gap-3 border-t border-gray-100 pt-4">
-							<button class="btn btn-primario"><Save class="size-4" aria-hidden="true" />Guardar</button>
-							{actual.editado && <button name="accion" value="restaurar" class="btn btn-secundario ml-auto"><RotateCcw class="size-4" aria-hidden="true" />Restaurar el original</button>}
-						</div>
-					</form>
-				</Tarjeta>
+					</div>
+				</details>
+				{actual.editado && <button name="accion" value="restaurar" class="btn btn-secundario ml-auto"><RotateCcw class="size-[18px]" aria-hidden="true" />Restaurar el original</button>}
+			</div>
+			{esPreguntas(actual.clave) ? (
+				<div class="space-y-3">
+								{/* Una pregunta por fila: se toca para editarla, se arrastra (o flechas sobre el asa) para ordenarla. */}
+								<ol data-preguntas class="space-y-2">
+									{preguntas.map((q, i) => (
+										<li data-id={i} class="flex items-start gap-1 border-b border-gray-300 bg-white py-1">
+											<button type="button" data-asa class="btn-icono shrink-0 cursor-grab" title="Arrastrá para mover, o usá las flechas" aria-label="Mover la pregunta (flechas arriba y abajo)"><GripVertical class="size-[18px]" aria-hidden="true" /></button>
+											<details class="group min-w-0 flex-1">
+												<summary class="flex cursor-pointer list-none items-center gap-2 py-2 pr-2 text-sm font-medium text-gray-900 [&::-webkit-details-marker]:hidden">
+													<span data-titulo class="min-w-0 flex-1 truncate">{q.pregunta}</span>
+													<ChevronDown class="size-4 shrink-0 text-gray-400 transition group-open:rotate-180" aria-hidden="true" />
+												</summary>
+												<div class="space-y-3 pt-1 pr-2 pb-2">
+													<label class="block"><span class="etiqueta">Pregunta</span><input name="pregunta" value={q.pregunta} required data-texto class="campo" /></label>
+													<label class="block"><span class="etiqueta">Respuesta</span><textarea name="respuesta" rows="4" required data-texto class="campo h-auto py-2.5 text-sm leading-relaxed">{q.respuesta}</textarea></label>
+													<details class="group/borrar flex justify-end">
+														<summary class="btn btn-peligro-suave group-open/borrar:hidden" title="Borrar" aria-label="Borrar la pregunta"><Trash2 class="size-[18px]" aria-hidden="true" /></summary>
+														<button type="button" data-borrar class="btn btn-peligro"><Trash2 class="size-[18px]" aria-hidden="true" />¿Borrar?</button>
+													</details>
+												</div>
+											</details>
+										</li>
+									))}
+								</ol>
+								<button type="button" data-agregar-pregunta class="btn btn-secundario"><Plus class="size-[18px]" aria-hidden="true" />Agregar pregunta</button>
+							</div>
+			) : (
+				<textarea name="texto" data-texto aria-label={`Texto de ${actual.nombre}`} class="min-h-[420px] w-full flex-1 resize-y rounded-[18px] border border-gray-400 bg-white p-[22px] text-[17px] leading-[1.7] focus:border-gray-900 focus:outline-hidden max-lg:p-4 max-lg:text-base">{actual.texto}</textarea>
+			)}
+		</form>
+	</div>
 
-				<Tarjeta titulo="Datos que se completan solos">
-					<p class="mb-3 text-sm text-gray-500">Tocá uno para insertarlo donde está el cursor.</p>
+	<dialog id="datos" class="m-auto w-[calc(100%-2rem)] max-w-xl rounded-[22px] p-0 backdrop:bg-gray-900/50" aria-labelledby="datos-titulo">
+		<div class="flex max-h-[85dvh] flex-col gap-4 overflow-y-auto p-5 sm:p-6">
+			<div class="flex items-center justify-between gap-3">
+				<h2 id="datos-titulo" class="text-lg font-bold">Datos de la tienda</h2>
+				<button type="button" data-cerrar class="btn-icono" title="Cerrar" aria-label="Cerrar"><X class="size-5" aria-hidden="true" /></button>
+			</div>
+			<p class="text-[15px] font-medium text-gray-500">Se cargan una vez y aparecen solos en todos los textos. Tocá uno para insertarlo donde está el cursor.</p>
 					<ul class="space-y-2">
 						{variables.map((v) => (
 							<li class="flex flex-wrap items-stretch gap-1">
-								<button type="button" data-variable={`{{${v.clave}}}`} class="hover:border-brand-300 hover:bg-brand-25 min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-3 py-2 text-left text-sm transition">
-									<span class="block text-gray-800">{v.descripcion}</span>
-									<span data-valor class:list={['block truncate text-xs', v.valor ? 'text-gray-500' : 'text-warning-600']}>{v.valor || 'Vacío'}</span>
+								<button type="button" data-variable={`{{${v.clave}}}`} class="min-w-0 flex-1 cursor-pointer rounded-xl bg-gray-100 px-3.5 py-2.5 text-left text-[15px] font-semibold hover:bg-[#ebe8e2]">
+									<span class="block text-gray-900">{v.descripcion}</span>
+									<span data-valor class:list={['block truncate text-sm font-medium', v.valor ? 'text-gray-500' : 'text-warning-600']}>{v.valor || 'Vacío'}</span>
 								</button>
 								{v.editable ? (
-									<button type="button" data-var-editar class="btn-icono shrink-0 self-center" title="Editar este dato" aria-label={`Editar ${v.descripcion}`}><Pencil class="size-4" aria-hidden="true" /></button>
+									<button type="button" data-var-editar class="btn-icono shrink-0 self-center" title="Editar este dato" aria-label={`Editar ${v.descripcion}`}><Pencil class="size-[18px]" aria-hidden="true" /></button>
 								) : (
-									<a href="/admin/envios" class="btn-icono shrink-0 self-center" title="Se edita en Envíos › Retiro en persona" aria-label={`Editar ${v.descripcion} en Envíos`}><ExternalLink class="size-4" aria-hidden="true" /></a>
+									<a href="/admin/envios" class="btn-icono shrink-0 self-center" title="Se edita en Envíos › Retiro en persona" aria-label={`Editar ${v.descripcion} en Envíos`}><ExternalLink class="size-[18px]" aria-hidden="true" /></a>
 								)}
 								{v.editable && (
-									<form data-var-form data-claves={v.editable.claves} hidden class="basis-full space-y-2 rounded-lg bg-gray-50 p-2">
+									<form data-var-form data-claves={v.editable.claves} hidden class="basis-full space-y-2 rounded-xl bg-gray-100 p-2">
 										<input name="valor" type={v.editable.tipo} value={String(v.editable.actual ?? '')} aria-label={v.descripcion} required={v.editable.tipo === 'number'} class="campo h-10" />
 										{v.editable.ayuda && <p class="text-theme-xs text-gray-500">{v.editable.ayuda}</p>}
 										<p data-var-estado role="status" class="text-theme-xs text-error-600"></p>
 										<div class="flex justify-end gap-2">
 											<button type="button" data-var-cancelar class="btn btn-secundario h-9">Cancelar</button>
-											<button class="btn btn-primario h-9"><Save class="size-4" aria-hidden="true" />Guardar</button>
+											<button class="btn btn-primario h-9"><Save class="size-[18px]" aria-hidden="true" />Guardar</button>
 										</div>
 									</form>
 								)}
 							</li>
 						))}
 					</ul>
-				</Tarjeta>
-			</div>
 		</div>
-	</div>
-	<BarraGuardado />
+	</dialog>
+	{/* Guardar está siempre a la vista, arriba: la barra no se ve y solo lleva la cuenta. */}
+	<div data-barra-guardado data-fija hidden></div>
 </Panel>
 
+<script src="../../scripts/alta.ts"></script>
 <script>
+	import '../../scripts/barra-guardado';
 	import { ordenable } from '../../scripts/ordenable';
 
 	// Las variables se insertan donde estaba el cursor del último campo de texto que se tocó.
@@ -242,11 +241,39 @@ const preguntas = textoDe('contenido_preguntas_frecuentes', config);
 			if (!texto) return;
 			const desde = texto.selectionStart ?? texto.value.length;
 			texto.setRangeText(boton.dataset.variable!, desde, texto.selectionEnd ?? desde, 'end');
+			boton.closest('dialog')?.close();
 			texto.focus();
 			// Para que la barra «Cambios sin guardar» lo vea.
 			texto.dispatchEvent(new Event('input', { bubbles: true }));
 		});
 	}
+
+	// Negrita, cursiva, lista y link: escriben las marcas alrededor de lo elegido.
+	for (const boton of document.querySelectorAll<HTMLButtonElement>('[data-formato]')) {
+		boton.addEventListener('mousedown', (e) => e.preventDefault());
+		boton.addEventListener('click', () => {
+			if (!texto) return;
+			const desde = texto.selectionStart ?? 0;
+			const hasta = texto.selectionEnd ?? desde;
+			const elegido = texto.value.slice(desde, hasta);
+			const tipo = boton.dataset.formato;
+			if (tipo === 'lista') {
+				// La lista toma renglones enteros.
+				const inicio = texto.value.lastIndexOf('\n', desde - 1) + 1;
+				const renglones = texto.value.slice(inicio, hasta).split('\n').map((l) => (l.startsWith('- ') ? l : `- ${l}`)).join('\n');
+				texto.setRangeText(renglones, inicio, hasta, 'end');
+			} else {
+				const [antes, despues, vacio] = tipo === 'negrita' ? ['**', '**', 'texto'] : tipo === 'cursiva' ? ['*', '*', 'texto'] : ['[', '](/contacto)', 'texto'];
+				texto.setRangeText(antes + (elegido || vacio) + despues, desde, hasta);
+				// Queda elegido lo que sigue escribir: la dirección del link o el texto.
+				if (tipo === 'link' && elegido) texto.setSelectionRange(desde + elegido.length + 3, desde + elegido.length + 11);
+				else texto.setSelectionRange(desde + antes.length, desde + antes.length + (elegido || vacio).length);
+			}
+			texto.focus();
+			texto.dispatchEvent(new Event('input', { bubbles: true }));
+		});
+	}
+	document.querySelector<HTMLSelectElement>('[data-ir]')?.addEventListener('change', (e) => location.assign(`?t=${(e.target as HTMLSelectElement).value}`));
 
 	// Editar una variable: se guarda en Configuración (de ahí la toman todos los textos) sin recargar la página,
 	// así no se pierde lo que se esté escribiendo en el texto. Las cuotas son dos claves: si están en 0 se apagan.
@@ -276,7 +303,7 @@ const preguntas = textoDe('contenido_preguntas_frecuentes', config);
 			}
 			const mostrado = fila.querySelector<HTMLElement>('[data-valor]')!;
 			mostrado.textContent = clave === 'cuotas' || clave.startsWith('descuento') ? 'Guardado: la frase se ve al recargar' : String(valor || 'Vacío');
-			mostrado.className = 'block truncate text-xs text-gray-500';
+			mostrado.className = 'block truncate text-sm font-medium text-gray-500';
 			form.hidden = true;
 		});
 	}

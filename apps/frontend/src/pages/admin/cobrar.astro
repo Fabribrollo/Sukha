@@ -1,0 +1,19 @@
+---
+import Panel from '../../layouts/Panel.astro';
+import { leer } from '../../lib/api';
+
+export const prerender = false;
+const { prendas, medios, caja } = await leer(Astro.request, '/api/admin/local/cobro');
+// Sin caja abierta no se puede vender: primero se abre, y de ahí se vuelve acá.
+if (!caja) return Astro.redirect('/admin/caja?cobrar');
+---
+
+<Panel titulo="Cobrar" libre>
+	<div data-isla class="flex flex-1 flex-col" data-datos={JSON.stringify({ prendas, medios })}></div>
+</Panel>
+
+<script>
+	import Cobrar from '../../components/panel/Cobrar';
+	import { montar } from '../../components/panel/montar';
+	montar(Cobrar);
+</script>

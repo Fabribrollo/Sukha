@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import { type Db, TAMANOS_FOTO } from '../config';
 import { categoria, coleccion, color, imagen, marca, material, producto, productoColeccion, productoMaterial, talle, variante } from '../db/schema';
 import { ErrorApp, guardando, noEncontrado, violaCheck } from '../utils/errores';
-import { ahora } from '../utils/http';
+import { AHORA_SQL, ahora } from '../utils/http';
 import { aSlug } from '../utils/texto';
 import { redirigirSlug } from './redirecciones.service';
 import type {
@@ -17,6 +17,7 @@ import type {
   NuevaVariante,
   NuevoLote,
   NuevoProducto,
+  TablaVariantes,
 } from '../validations/catalogo.validation';
 
 // ───────────── Categorías y colecciones ─────────────
@@ -98,6 +99,18 @@ export async function listarColecciones(db: Db) {
   return colecciones.map((c) => ({ ...c, productoIds: vinculos.filter((v) => v.coleccionId === c.id).map((v) => v.productoId) }));
 }
 
+// Deja en la colección solo las prendas elegidas.
+export async function elegirProductosDeColeccion(d1: D1Database, coleccionId: number, productoIds: number[]) {
+  const c = await d1.prepare('SELECT id FROM coleccion WHERE id = ?').bind(coleccionId).first();
+  if (!c) throw noEncontrado('la colección');
+  const ids = JSON.stringify([...new Set(productoIds)]);
+  await d1.batch([
+    d1.prepare('DELETE FROM producto_coleccion WHERE coleccion_id = ?1 AND producto_id NOT IN (SELECT value FROM json_each(?2))').bind(coleccionId, ids),
+    d1.prepare('INSERT OR IGNORE INTO producto_coleccion (coleccion_id, producto_id) SELECT ?1, id FROM producto WHERE id IN (SELECT value FROM json_each(?2))').bind(coleccionId, ids),
+  ]);
+  return { ok: true };
+}
+
 export async function agregarProductosAColeccion(db: Db, coleccionId: number, productoIds: number[]) {
   const ids = [...new Set(productoIds)];
   const [[c], existentes] = await db.batch([
@@ -159,7 +172,9 @@ export function editarColeccion(db: Db, id: number, d: z.infer<typeof EdicionCol
 
 // ───────────── Productos ─────────────
 
-export function listarProductos(db: Db, filtro: { estado?: string; q?: string; marcaId?: number; categoriaId?: number }) {
+export function listarProductos(db: Db, filtro: { estado?: string; q?: string; marcaId?: number; categoriaId?: number; stock?: string }) {
+  // «Disponible» = al menos una variante activa con stock (igual que en la tienda).
+  const disponible = sql<number>`EXISTS (SELECT 1 FROM variante WHERE producto_id = ${producto.id} AND activa = 1 AND stock > 0)`;
   return db
     .select({
       id: producto.id,
@@ -168,6 +183,7 @@ export function listarProductos(db: Db, filtro: { estado?: string; q?: string; m
       estado: producto.estado,
       precioCentavos: producto.precioCentavos,
       precioOfertaCentavos: producto.precioOfertaCentavos,
+      enTienda: producto.enTienda,
       categoria: categoria.nombre,
       marca: marca.nombre,
       marcaId: producto.marcaId,
@@ -183,10 +199,11 @@ export function listarProductos(db: Db, filtro: { estado?: string; q?: string; m
         filtro.marcaId ? eq(producto.marcaId, filtro.marcaId) : undefined,
         // Una categoría principal incluye los productos de sus subcategorías.
         filtro.categoriaId ? or(eq(producto.categoriaId, filtro.categoriaId), eq(categoria.padreId, filtro.categoriaId)) : undefined,
-        filtro.q ? like(producto.nombre, `%${filtro.q}%`) : undefined,
+        filtro.q ? or(like(producto.nombre, `%${filtro.q}%`), sql`EXISTS (SELECT 1 FROM variante WHERE producto_id = ${producto.id} AND sku = ${filtro.q.trim()})`) : undefined,
+        filtro.stock === 'con' ? sql`${disponible} = 1` : filtro.stock === 'sin' ? sql`${disponible} = 0` : undefined,
       ),
     )
-    .orderBy(desc(producto.creadoEn));
+    .orderBy(...(filtro.stock === 'primero' ? [desc(disponible), desc(producto.creadoEn)] : [desc(producto.creadoEn)]));
 }
 
 export async function obtenerProducto(db: Db, id: number) {
@@ -291,6 +308,17 @@ export function editarProducto(db: Db, id: number, d: z.infer<typeof EdicionProd
   });
 }
 
+// Código de cada variante: 6 dígitos seguidos (000123). Es la SKU y también lo que lleva el código de barras de la etiqueta,
+// así la tienda y el cobro del local identifican la prenda con un solo dato. Las SKU viejas (con letras) no cuentan.
+// Los de variantes borradas tampoco se repiten: pueden seguir impresos en una prenda (migración 0020).
+const CODIGO_6 = (n: number) => String(n).padStart(6, '0');
+const ULTIMO_CODIGO =
+  "SELECT coalesce(max(CAST(sku AS INTEGER)), 0) AS n FROM (SELECT sku FROM variante UNION ALL SELECT sku FROM codigo_borrado) WHERE sku GLOB '[0-9][0-9][0-9][0-9][0-9][0-9]'";
+async function ultimoCodigo(d1: D1Database) {
+  const f = await d1.prepare(ULTIMO_CODIGO).first<{ n: number }>();
+  return f?.n ?? 0;
+}
+
 // Carga rápida: crea varios productos con sus variantes y su stock inicial en un solo lote de D1 (o se crean todos o ninguno).
 // Nacen como borrador; las fotos se suben después, producto por producto. Como las variantes se escriben antes de conocer
 // el id del producto, se enlazan por el slug (que es único).
@@ -304,13 +332,14 @@ export async function crearProductosEnLote(d1: D1Database, adminId: number, lote
     return slug;
   });
 
+  let codigo = await ultimoCodigo(d1);
   const sentencias: D1PreparedStatement[] = [];
   lote.productos.forEach((p, i) => {
     const slug = slugs[i];
     sentencias.push(
       d1
-        .prepare("INSERT INTO producto (categoria_id, nombre, slug, marca_id, precio_centavos, peso_gramos, estado) VALUES (?, ?, ?, ?, ?, ?, 'borrador')")
-        .bind(p.categoriaId, p.nombre, slug, p.marcaId ?? null, p.precioCentavos, p.pesoGramos ?? null),
+        .prepare("INSERT INTO producto (categoria_id, nombre, slug, marca_id, precio_centavos, peso_gramos, precio_costo_centavos, en_tienda, estado) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'borrador')")
+        .bind(p.categoriaId, p.nombre, slug, p.marcaId ?? null, p.precioCentavos, p.pesoGramos ?? null, p.precioCostoCentavos ?? null, p.enTienda === false ? 0 : 1),
     );
     for (const materialId of new Set(p.materialIds ?? [])) {
       sentencias.push(d1.prepare('INSERT INTO producto_material (producto_id, material_id) SELECT id, ? FROM producto WHERE slug = ?').bind(materialId, slug));
@@ -319,7 +348,7 @@ export async function crearProductosEnLote(d1: D1Database, adminId: number, lote
       sentencias.push(d1.prepare('INSERT INTO producto_coleccion (producto_id, coleccion_id) SELECT id, ? FROM producto WHERE slug = ?').bind(coleccionId, slug));
     }
     for (const v of p.variantes) {
-      const sku = `${slug}-T${v.talleId ?? 0}-C${v.colorId ?? 0}`.toUpperCase();
+      const sku = CODIGO_6(++codigo);
       sentencias.push(
         d1.prepare('INSERT INTO variante (producto_id, talle_id, color_id, sku, stock) SELECT id, ?, ?, ?, ? FROM producto WHERE slug = ?').bind(v.talleId ?? null, v.colorId ?? null, sku, v.stock, slug),
       );
@@ -351,11 +380,12 @@ export async function duplicarProducto(db: Db, id: number) {
       estado: 'borrador',
     })
     .returning();
+  let codigo = (await db.get<{ n: number }>(sql.raw(ULTIMO_CODIGO)))?.n ?? 0;
   const sentencias = [
     ...sentenciasColecciones(db, copia.id, coleccionIds),
     ...sentenciasMateriales(db, copia.id, materialIds),
     ...variantes.map((v) =>
-      db.insert(variante).values({ productoId: copia.id, talleId: v.talleId, colorId: v.colorId, sku: `${v.sku}-C${copia.id}` }),
+      db.insert(variante).values({ productoId: copia.id, talleId: v.talleId, colorId: v.colorId, sku: CODIGO_6(++codigo) }),
     ),
   ];
   await db.batch(sentencias as [any, ...any[]]);
@@ -367,7 +397,7 @@ export async function duplicarProducto(db: Db, id: number) {
 export async function crearVariante(d1: D1Database, db: Db, adminId: number, productoId: number, d: z.infer<typeof NuevaVariante>) {
   const talleId = d.talleId ?? null;
   const colorId = d.colorId ?? null;
-  const sku = (d.sku ?? `P${productoId}-T${talleId ?? 0}-C${colorId ?? 0}`).toUpperCase();
+  const sku = (d.sku ?? CODIGO_6((await ultimoCodigo(d1)) + 1)).toUpperCase();
   return guardando('una variante', async () => {
     // El stock inicial entra como una carga, así el libro de movimientos explica todo el stock.
     const sentencias = [
@@ -389,11 +419,64 @@ export async function crearVariante(d1: D1Database, db: Db, adminId: number, pro
   });
 }
 
+// Guarda junta la tabla color × talle de la ficha: lo que cambió, lo nuevo y lo que se sacó. De cada celda viaja el stock que se
+// veía («antes»): se aplica la diferencia, así una venta hecha mientras tanto no se pisa.
+// En pocas sentencias (JSON) porque el plan gratis de D1 admite 50 consultas por pedido.
+const VENDIDA = `(EXISTS (SELECT 1 FROM pedido_item WHERE variante_id = variante.id) OR EXISTS (SELECT 1 FROM venta_local_item WHERE variante_id = variante.id)
+  OR EXISTS (SELECT 1 FROM movimiento_stock WHERE variante_id = variante.id AND pedido_id IS NOT NULL))`;
+export async function guardarVariantes(d1: D1Database, adminId: number, productoId: number, d: z.infer<typeof TablaVariantes>) {
+  const { results } = await d1.prepare('SELECT id, talle_id, color_id FROM variante WHERE producto_id = ?').bind(productoId).all<{ id: number; talle_id: number | null; color_id: number | null }>();
+  const clave = (talle: number | null, color: number | null) => `${talle}|${color}`;
+  const existentes = new Map(results.map((v) => [clave(v.talle_id, v.color_id), v.id]));
+  const cambios: [id: number, delta: number][] = [];
+  const nuevas: [talle: number | null, color: number | null, sku: string, stock: number][] = [];
+  let codigo = await ultimoCodigo(d1);
+  for (const c of d.celdas) {
+    const existente = existentes.get(clave(c.talleId, c.colorId));
+    if (existente) cambios.push([existente, c.stock - c.antes]);
+    else nuevas.push([c.talleId, c.colorId, CODIGO_6(++codigo), c.stock]);
+  }
+  const quitar = JSON.stringify(d.quitar);
+  const SACADAS = 'producto_id = ?2 AND id IN (SELECT value FROM json_each(?1))';
+  return guardando('una variante', async () => {
+    try {
+      const [pausadas] = await d1.batch([
+        // Con ventas no se borra, para no romper el historial: deja de venderse.
+        d1.prepare(`UPDATE variante SET activa = 0, actualizado_en = ${AHORA_SQL} WHERE ${SACADAS} AND ${VENDIDA}`).bind(quitar, productoId),
+        d1.prepare(`DELETE FROM movimiento_stock WHERE variante_id IN (SELECT id FROM variante WHERE ${SACADAS} AND NOT ${VENDIDA})`).bind(quitar, productoId),
+        d1.prepare(`DELETE FROM variante WHERE ${SACADAS} AND NOT ${VENDIDA}`).bind(quitar, productoId),
+        d1
+          .prepare(`UPDATE variante SET activa = 1, stock = stock + (SELECT value ->> 1 FROM json_each(?1) WHERE value ->> 0 = variante.id), actualizado_en = ${AHORA_SQL} WHERE id IN (SELECT value ->> 0 FROM json_each(?1))`)
+          .bind(JSON.stringify(cambios)),
+        d1
+          .prepare("INSERT INTO movimiento_stock (variante_id, admin_id, tipo, cantidad) SELECT value ->> 0, ?2, 'ajuste', value ->> 1 FROM json_each(?1) WHERE value ->> 1 <> 0")
+          .bind(JSON.stringify(cambios), adminId),
+        d1.prepare('INSERT INTO variante (producto_id, talle_id, color_id, sku, stock) SELECT ?2, value ->> 0, value ->> 1, value ->> 2, value ->> 3 FROM json_each(?1)').bind(JSON.stringify(nuevas), productoId),
+        d1
+          .prepare("INSERT INTO movimiento_stock (variante_id, admin_id, tipo, cantidad, nota) SELECT v.id, ?2, 'carga', v.stock, 'Stock inicial' FROM json_each(?1) j JOIN variante v ON v.sku = j.value ->> 2 WHERE v.stock > 0")
+          .bind(JSON.stringify(nuevas), adminId),
+      ]);
+      return { pausadas: pausadas.meta.changes };
+    } catch (e) {
+      if (violaCheck(e, 'stock')) throw new ErrorApp(409, 'Se vendió una prenda mientras editabas. Actualizá la página para ver el stock de ahora.');
+      throw e;
+    }
+  });
+}
+
+export async function venderEnTienda(d1: D1Database, ids: number[], enTienda: boolean) {
+  const r = await d1
+    .prepare("UPDATE producto SET en_tienda = ?, actualizado_en = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id IN (SELECT value FROM json_each(?))")
+    .bind(enTienda ? 1 : 0, JSON.stringify(ids))
+    .run();
+  return r.meta.changes;
+}
+
 export function editarVariante(db: Db, id: number, d: z.infer<typeof EdicionVariante>) {
   return guardando('una variante', async () => {
     const [fila] = await db
       .update(variante)
-      .set({ ...d, sku: d.sku?.toUpperCase(), actualizadoEn: ahora() })
+      .set({ ...d, actualizadoEn: ahora() })
       .where(eq(variante.id, id))
       .returning();
     if (!fila) throw noEncontrado('la variante');
@@ -431,8 +514,8 @@ export async function borrarVariante(d1: D1Database, id: number): Promise<"borra
   const existe = await d1.prepare('SELECT id FROM variante WHERE id = ?').bind(id).first();
   if (!existe) throw noEncontrado('la variante');
   const uso = await d1
-    .prepare('SELECT (SELECT count(*) FROM pedido_item WHERE variante_id = ?) + (SELECT count(*) FROM movimiento_stock WHERE variante_id = ? AND pedido_id IS NOT NULL) AS n')
-    .bind(id, id)
+    .prepare('SELECT (SELECT count(*) FROM pedido_item WHERE variante_id = ?) + (SELECT count(*) FROM movimiento_stock WHERE variante_id = ? AND pedido_id IS NOT NULL) + (SELECT count(*) FROM venta_local_item WHERE variante_id = ?) AS n')
+    .bind(id, id, id)
     .first<{ n: number }>();
   if (uso && uso.n > 0) {
     await d1.prepare("UPDATE variante SET activa = 0, actualizado_en = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?").bind(id).run();
@@ -457,7 +540,9 @@ export function movimientosDeVariante(d1: D1Database, varianteId: number) {
 export async function eliminarProducto(d1: D1Database, kv: KVNamespace, id: number): Promise<'borrado' | 'oculto'> {
   const [existe, ventas, fotos] = await d1.batch([
     d1.prepare('SELECT id FROM producto WHERE id = ?').bind(id),
-    d1.prepare('SELECT count(*) AS n FROM pedido_item WHERE variante_id IN (SELECT id FROM variante WHERE producto_id = ?)').bind(id),
+    d1
+      .prepare('SELECT count(*) AS n FROM variante v WHERE v.producto_id = ? AND (EXISTS (SELECT 1 FROM pedido_item WHERE variante_id = v.id) OR EXISTS (SELECT 1 FROM venta_local_item WHERE variante_id = v.id))')
+      .bind(id),
     d1.prepare('SELECT clave, original FROM imagen WHERE producto_id = ?').bind(id),
   ]);
   if (!existe.results.length) throw noEncontrado('el producto');

@@ -1,0 +1,34 @@
+---
+// Ícono de cada botón de la página /links (y de su editor en el panel). Todos son SVG en línea, con el mismo trazo que el resto de
+// la tienda: así no cargan nada de afuera y la política de contenido no tiene nada que bloquear.
+import { Link2, Mail, MapPin, MessageCircle, Star, Store } from '@lucide/astro';
+import IconoInstagram from './IconoInstagram.astro';
+
+interface Props {
+  icono: string;
+  class?: string;
+}
+const { icono, class: clase } = Astro.props;
+---
+
+{icono === 'instagram' && <IconoInstagram class={clase} />}
+{icono === 'whatsapp' && <MessageCircle class={clase} aria-hidden="true" />}
+{icono === 'google' && <Star class={clase} aria-hidden="true" />}
+{icono === 'tienda' && <Store class={clase} aria-hidden="true" />}
+{icono === 'ubicacion' && <MapPin class={clase} aria-hidden="true" />}
+{icono === 'email' && <Mail class={clase} aria-hidden="true" />}
+{
+	icono === 'facebook' && (
+		<svg class={clase} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+			<path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z" />
+		</svg>
+	)
+}
+{
+	icono === 'tiktok' && (
+		<svg class={clase} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+			<path d="M9 12a4 4 0 1 0 4 4V4a5 5 0 0 0 5 5" />
+		</svg>
+	)
+}
+{!['instagram', 'whatsapp', 'google', 'tienda', 'ubicacion', 'email', 'facebook', 'tiktok'].includes(icono) && <Link2 class={clase} aria-hidden="true" />}

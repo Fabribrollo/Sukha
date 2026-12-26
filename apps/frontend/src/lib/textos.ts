@@ -17,27 +17,27 @@ type Variable = { descripcion: string; dondeSeCarga: string; valor: (t: Tienda) 
 // `comercio` puede faltar si la tienda se publica antes que el backend que lo manda: se toma como vacío.
 const conArroba = (usuario: string) => (usuario ? `@${usuario.replace(/^@/, '')}` : '');
 export const VARIABLES: Record<string, Variable> = {
-  razon_social: { descripcion: 'Nombre y apellido o razón social', dondeSeCarga: 'Configuración › Datos del comercio', valor: (t) => t.comercio?.razonSocial ?? '' },
-  cuit: { descripcion: 'CUIT', dondeSeCarga: 'Configuración › Datos del comercio', valor: (t) => t.comercio?.cuit ?? '' },
-  condicion_fiscal: { descripcion: 'Condición fiscal', dondeSeCarga: 'Configuración › Datos del comercio', valor: (t) => t.comercio?.condicionFiscal ?? '' },
-  domicilio: { descripcion: 'Domicilio del comercio', dondeSeCarga: 'Configuración › Datos del comercio', valor: (t) => t.comercio?.domicilio ?? '' },
-  horario_atencion: { descripcion: 'Horario de consultas y reclamos', dondeSeCarga: 'Configuración › Datos del comercio', valor: (t) => t.comercio?.horarioAtencion ?? '' },
-  responsable_atencion: { descripcion: 'Quién responde los reclamos', dondeSeCarga: 'Configuración › Datos del comercio', valor: (t) => t.comercio?.responsableAtencion ?? '' },
-  email: { descripcion: 'Email de contacto', dondeSeCarga: 'Configuración › Tienda', valor: (t) => t.emailContacto },
-  whatsapp: { descripcion: 'WhatsApp', dondeSeCarga: 'Configuración › Tienda', valor: (t) => t.whatsapp },
-  instagram: { descripcion: 'Instagram', dondeSeCarga: 'Configuración › Tienda', valor: (t) => conArroba(t.instagram) },
-  horas_reserva: { descripcion: 'Horas para transferir', dondeSeCarga: 'Configuración › Reserva de stock', valor: (t) => String(t.reservaTransferenciaHoras) },
-  minutos_reserva: { descripcion: 'Minutos para pagar con Mercado Pago', dondeSeCarga: 'Configuración › Reserva de stock', valor: (t) => String(t.reservaMercadoPagoMinutos) },
+  razon_social: { descripcion: 'Nombre y apellido o razón social', dondeSeCarga: 'Ajustes › Datos del negocio', valor: (t) => t.comercio?.razonSocial ?? '' },
+  cuit: { descripcion: 'CUIT', dondeSeCarga: 'Ajustes › Datos del negocio', valor: (t) => t.comercio?.cuit ?? '' },
+  condicion_fiscal: { descripcion: 'Condición fiscal', dondeSeCarga: 'Ajustes › Datos del negocio', valor: (t) => t.comercio?.condicionFiscal ?? '' },
+  domicilio: { descripcion: 'Domicilio del comercio', dondeSeCarga: 'Ajustes › Datos del negocio', valor: (t) => t.comercio?.domicilio ?? '' },
+  horario_atencion: { descripcion: 'Horario de consultas y reclamos', dondeSeCarga: 'Ajustes › Datos del negocio', valor: (t) => t.comercio?.horarioAtencion ?? '' },
+  responsable_atencion: { descripcion: 'Quién responde los reclamos', dondeSeCarga: 'Ajustes › Datos del negocio', valor: (t) => t.comercio?.responsableAtencion ?? '' },
+  email: { descripcion: 'Email de contacto', dondeSeCarga: 'Ajustes › Datos del negocio', valor: (t) => t.emailContacto },
+  whatsapp: { descripcion: 'WhatsApp', dondeSeCarga: 'Ajustes › Datos del negocio', valor: (t) => t.whatsapp },
+  instagram: { descripcion: 'Instagram', dondeSeCarga: 'Ajustes › Datos del negocio', valor: (t) => conArroba(t.instagram) },
+  horas_reserva: { descripcion: 'Horas para transferir', dondeSeCarga: 'Ajustes › Reserva', valor: (t) => String(t.reservaTransferenciaHoras) },
+  minutos_reserva: { descripcion: 'Minutos para pagar con Mercado Pago', dondeSeCarga: 'Ajustes › Reserva', valor: (t) => String(t.reservaMercadoPagoMinutos) },
   horario_retiro: { descripcion: 'Horario de retiro en el local', dondeSeCarga: 'Envíos › Retiro en persona', valor: (t) => t.retiro?.horario ?? '' },
   aviso_descuento: {
     descripcion: 'Frase del descuento por transferencia (vacía si no hay)',
-    dondeSeCarga: 'Configuración › Pagos',
+    dondeSeCarga: 'Ajustes › Pagos',
     opcional: true,
     valor: (t) => (t.descuentoTransferenciaPorcentaje > 0 ? `Si pagás por transferencia tenés un ${t.descuentoTransferenciaPorcentaje} % de descuento, que ya ves aplicado en el checkout.` : ''),
   },
   aviso_cuotas: {
     descripcion: 'Frase de las cuotas sin interés (vacía si están apagadas)',
-    dondeSeCarga: 'Configuración › Pagos',
+    dondeSeCarga: 'Ajustes › Pagos',
     opcional: true,
     valor: (t) => (t.cuotasSinInteres ? `Con tarjeta de crédito podés pagar en ${t.cuotasSinInteres.cantidad} cuotas sin interés.` : ''),
   },
@@ -45,10 +45,10 @@ export const VARIABLES: Record<string, Variable> = {
 
 // ───────────── Formato ─────────────
 
-export type Parte = { texto: string; negrita?: boolean; href?: string; falta?: boolean };
+export type Parte = { texto: string; negrita?: boolean; cursiva?: boolean; href?: string; falta?: boolean };
 export type Bloque = { tipo: 'titulo'; partes: Parte[] } | { tipo: 'lista'; items: Parte[][] } | { tipo: 'parrafo'; lineas: Parte[][] };
 
-const MARCAS = /\{\{\s*([a-z_]+)\s*\}\}|\*\*(.+?)\*\*|\[([^\]\n]+)\]\(((?:https?:\/\/|\/)[^\s)]+)\)|\[((?:COMPLETAR|CONTADOR)[^\]\n]*)\]/g;
+const MARCAS = /\{\{\s*([a-z_]+)\s*\}\}|\*\*(.+?)\*\*|\*([^\s*][^*\n]*)\*|\[([^\]\n]+)\]\(((?:https?:\/\/|\/)[^\s)]+)\)|\[((?:COMPLETAR|CONTADOR)[^\]\n]*)\]/g;
 
 // Parte una línea en pedazos: texto suelto, negritas, links, variables y marcas de pendiente.
 function partesDe(linea: string, tienda: Tienda): Parte[] {
@@ -56,7 +56,7 @@ function partesDe(linea: string, tienda: Tienda): Parte[] {
   let desde = 0;
   for (const m of linea.matchAll(MARCAS)) {
     if (m.index > desde) partes.push({ texto: linea.slice(desde, m.index) });
-    const [todo, variable, negrita, textoLink, href, pendiente] = m;
+    const [todo, variable, negrita, cursiva, textoLink, href, pendiente] = m;
     if (variable !== undefined) {
       const v = VARIABLES[variable];
       const valor = v?.valor(tienda) ?? '';
@@ -64,6 +64,7 @@ function partesDe(linea: string, tienda: Tienda): Parte[] {
       else if (!v) partes.push({ texto: todo });
       else if (!v.opcional) partes.push({ texto: `[a completar: ${v.descripcion}]`, falta: true });
     } else if (negrita !== undefined) partes.push(...partesDe(negrita, tienda).map((p) => ({ ...p, negrita: true })));
+    else if (cursiva !== undefined) partes.push(...partesDe(cursiva, tienda).map((p) => ({ ...p, cursiva: true })));
     else if (href !== undefined) partes.push({ texto: textoLink, href });
     else partes.push({ texto: `[${pendiente}]`, falta: true });
     desde = m.index + todo.length;
@@ -98,11 +99,11 @@ export function faltantesDe(texto: unknown, tienda: Tienda): string[] {
   if (typeof texto !== 'string') return [];
   const faltan = new Set<string>();
   for (const m of texto.matchAll(MARCAS)) {
-    const [, variable, negrita, , , pendiente] = m;
+    const [, variable, negrita, cursiva, , , pendiente] = m;
     if (variable !== undefined) {
       const v = VARIABLES[variable];
       if (v && !v.opcional && !v.valor(tienda)) faltan.add(`${v.descripcion} (en ${v.dondeSeCarga})`);
-    } else if (negrita !== undefined) faltantesDe(negrita, tienda).forEach((f) => faltan.add(f));
+    } else if (negrita !== undefined || cursiva !== undefined) faltantesDe(negrita ?? cursiva, tienda).forEach((f) => faltan.add(f));
     else if (pendiente !== undefined) faltan.add(pendiente.replace(/^(COMPLETAR|CONTADOR):?\s*/, (_, quien) => (quien === 'CONTADOR' ? 'Lo confirma el contador: ' : '')));
   }
   return [...faltan];

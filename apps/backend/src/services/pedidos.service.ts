@@ -422,7 +422,8 @@ export async function cargarPedido(d1: D1Database, por: { id: number } | { token
   delete pedido.clave_idempotencia;
 
   const [items, descuentos, pagos, historial] = await d1.batch([
-    d1.prepare('SELECT id, variante_id, nombre_producto, talle, color, sku, precio_unitario_centavos, cantidad FROM pedido_item WHERE pedido_id = ?').bind(pedido.id),
+    d1.prepare(`SELECT id, variante_id, nombre_producto, talle, color, sku, precio_unitario_centavos, cantidad,
+        (SELECT clave FROM imagen WHERE producto_id = (SELECT producto_id FROM variante WHERE id = variante_id) ORDER BY orden, id LIMIT 1) AS foto FROM pedido_item WHERE pedido_id = ?`).bind(pedido.id),
     d1.prepare('SELECT tipo, descripcion, monto_centavos FROM pedido_descuento WHERE pedido_id = ?').bind(pedido.id),
     d1.prepare('SELECT id, proveedor, id_externo, estado, monto_centavos, creado_en, actualizado_en FROM pago WHERE pedido_id = ? ORDER BY id').bind(pedido.id),
     d1.prepare('SELECT estado_anterior, estado_nuevo, nota, admin_id, creado_en FROM historial_estado WHERE pedido_id = ? ORDER BY id').bind(pedido.id),

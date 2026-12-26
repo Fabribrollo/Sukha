@@ -1,10 +1,9 @@
 ---
 import CatalogoNav from "../../components/panel/CatalogoNav.astro";
-import { Check, ChevronDown, ImageOff, PackagePlus, Plus, Save, Search, Sparkles, Trash2, X } from '@lucide/astro';
+import { Check, ImageOff, Pencil, Plus, Save, Search, Shirt, Sparkles, Trash2, X } from '@lucide/astro';
 import Campo from '../../components/panel/Campo.astro';
 import Insignia from '../../components/panel/Insignia.astro';
 import Interruptor from '../../components/panel/Interruptor.astro';
-import Tarjeta from '../../components/panel/Tarjeta.astro';
 import Vacio from '../../components/panel/Vacio.astro';
 import Panel from '../../layouts/Panel.astro';
 import { api, leer } from '../../lib/api';
@@ -22,103 +21,74 @@ if (Astro.request.method === 'POST') {
   if (accion === 'borrarColeccion') {
     r = await api(Astro.request, `/api/admin/colecciones/${id}`, undefined, 'DELETE');
     if (r.ok) return Astro.redirect(`${Astro.url.pathname}?ok`, 303);
-  } else if (accion === 'coleccionProducto') {
-    const coleccionId = f.get('coleccionId');
-    const rutaColeccion = `/api/admin/colecciones/${coleccionId}/productos`;
-    const elegidos = f.getAll('productoId').map(Number).filter((n) => Number.isInteger(n) && n > 0);
-    if (f.get('modo') === 'quitar') r = await api(Astro.request, `${rutaColeccion}/${elegidos[0]}`, undefined, 'DELETE');
-    else if (elegidos.length === 0) r = new Response(JSON.stringify({ error: 'Elegí al menos un producto.' }), { status: 400 });
-    else r = await api(Astro.request, rutaColeccion, { productoIds: elegidos });
-    // Vuelve a la misma colección, abierta, para seguir agregando.
-    if (r.ok) return Astro.redirect(`${Astro.url.pathname}?ok&abierta=${coleccionId}#coleccion-${coleccionId}`, 303);
+  } else if (accion === 'prendas') {
+    r = await api(Astro.request, `/api/admin/colecciones/${id}/productos`, { productoIds: f.getAll('productoId').map(Number) }, 'PUT');
+    if (r.ok) return Astro.redirect(`${Astro.url.pathname}?ok`, 303);
   } else {
     const datos = { nombre: txt(f, 'nombre'), ...(id ? { activa: marcado(f, 'activa') } : {}) };
     r = id ? await api(Astro.request, `/api/admin/colecciones/${id}`, datos, 'PATCH') : await api(Astro.request, '/api/admin/colecciones', datos);
     altaFallida = !id;
-    if (r.ok) return Astro.redirect(id ? `${Astro.url.pathname}?ok&abierta=${id}#coleccion-${id}` : `${Astro.url.pathname}?ok`, 303);
+    if (r.ok) return Astro.redirect(`${Astro.url.pathname}?ok`, 303);
   }
   error = await errorDe(r);
 }
 
-const [colecciones, productos] = await Promise.all([
+const [colecciones, productos, portadas] = await Promise.all([
   leer<any[]>(Astro.request, '/api/admin/colecciones'),
   leer<any[]>(Astro.request, '/api/admin/productos'),
+  leer<any>(Astro.request, '/api/admin/portada'),
 ]);
-const abierta = Number(Astro.url.searchParams.get('abierta')) || null;
+// Está en la portada si alguna sección publicada la muestra o lleva a ella.
+const portada = JSON.stringify(portadas.publicada.secciones.filter((s: any) => s.visible));
+const enPortada = (slug: string) => portada.includes(`"tipo":"coleccion","slug":"${slug}"`) || portada.includes(`/coleccion/${slug}"`);
 const ESTADO_COLOR: Record<string, 'verde' | 'gris' | 'ambar'> = { publicado: 'verde', borrador: 'ambar', oculto: 'gris' };
 ---
 
 <Panel titulo="Colecciones" error={error}>
-	<CatalogoNav actual="colecciones" detalle="Agrupá productos para temporadas y campañas." />
-	<div class="max-w-6xl">
-		<Tarjeta titulo="Colecciones" alRas>
-			<Sparkles slot="icono" class="size-5 text-gray-400" aria-hidden="true" />
-			<button slot="acciones" type="button" data-alta="alta-coleccion" class="btn btn-primario"><Plus class="size-4" aria-hidden="true" />Nueva colección</button>
-			{colecciones.length === 0 && <Vacio texto="Verano, ofertas, nueva temporada…"><Sparkles aria-hidden="true" /></Vacio>}
-			<div class="px-5 pt-4"><label class="sr-only" for="buscar-catalogo">Buscar colecciones</label><input id="buscar-catalogo" type="search" class="campo" placeholder="Buscar colecciones…" data-buscar-catalogo /><p data-sin-resultados hidden class="py-3 text-sm text-gray-500">No hay coincidencias.</p></div>
-			<ul class="divide-y divide-gray-100">
-				{colecciones.map((c) => {
-					const dentro = productos.filter((p) => c.productoIds.includes(p.id));
-					const disponibles = productos.filter((p) => !c.productoIds.includes(p.id));
-					return (
-						<li id={`coleccion-${c.id}`} class="coleccion-fila">
-							<details class="group" name="coleccion-activa" open={abierta === c.id}>
-								<summary class="flex cursor-pointer list-none items-center gap-3 px-5 py-3.5 hover:bg-gray-50 sm:px-6 [&::-webkit-details-marker]:hidden">
-									<span class="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gray-100 text-gray-400">{dentro[0]?.foto ? <img src={foto(dentro[0].foto)!} alt="" class="size-full object-cover" loading="lazy" /> : <Sparkles class="size-5" aria-hidden="true" />}</span><span class="min-w-0 flex-1"><span class="block text-sm font-semibold text-gray-800">{c.nombre}</span><span class="mt-1 block text-xs text-gray-500">{c.activa === 1 ? 'Visible en la tienda' : 'Oculta de la tienda'}</span></span>
-									{c.activa !== 1 && <Insignia>Oculta</Insignia>}
-									<span class="text-theme-xs text-gray-500">{dentro.length} {dentro.length === 1 ? 'producto' : 'productos'}</span>
-									<ChevronDown class="size-4 shrink-0 text-gray-400 transition group-open:rotate-180" aria-hidden="true" />
-								</summary>
+	<CatalogoNav slot="secciones" actual="colecciones" />
+	<button slot="acciones" type="button" data-alta="alta-coleccion" class="btn btn-primario"><Plus class="size-[18px]" aria-hidden="true" />Nueva colección</button>
+	{colecciones.length === 0 && <Vacio texto="Verano, ofertas, nueva temporada…"><Sparkles aria-hidden="true" /></Vacio>}
+	<ul class="flex flex-col gap-3.5">
+		{colecciones.map((c) => {
+			const dentro = productos.filter((p) => c.productoIds.includes(p.id));
+			const fotos = dentro.filter((p) => p.foto).slice(0, 3);
+			return (
+				<li id={`coleccion-${c.id}`} class="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-[22px] bg-gray-100 p-[18px]">
+					<span class="flex">
+						{fotos.map((p, i) => <img src={foto(p.foto)!} alt="" loading="lazy" class:list={['h-[118px] w-[92px] flex-none rounded-[14px] border-3 border-gray-100 bg-[#e6e2da] object-cover object-[50%_25%]', i > 0 && '-ml-[34px]']} />)}
+						{fotos.length === 0 && <span class="flex h-[118px] w-[92px] items-center justify-center rounded-[14px] bg-[#e6e2da] text-gray-500"><Shirt class="size-7" aria-hidden="true" /></span>}
+					</span>
+					<span class="flex min-w-0 flex-1 flex-col gap-[3px]"><h2 class="text-[22px] leading-[1.2] font-bold">{c.nombre}</h2><span class="text-sm leading-[1.2] font-medium text-gray-500">{dentro.length} {dentro.length === 1 ? 'prenda' : 'prendas'}</span></span>
+					<span class="flex items-center gap-5 max-sm:w-full max-sm:flex-wrap max-sm:gap-3">
+						{c.activa !== 1 ? <span class="chip bg-[#f0eeea]">Oculta</span> : enPortada(c.slug) ? <span class="chip bg-success-50 text-success-600">En la portada</span> : null}
+						<button type="button" data-elegir={JSON.stringify({ id: c.id, nombre: c.nombre, dentro: c.productoIds })} class="btn bg-white hover:bg-gray-50"><Shirt class="size-[18px]" aria-hidden="true" />Elegir prendas</button>
+						<button type="button" data-editar="editar-coleccion" data-datos={JSON.stringify({ id: c.id, nombre: c.nombre, activa: c.activa === 1 })} class="flex size-10 flex-none cursor-pointer items-center justify-center rounded-xl bg-white hover:bg-gray-50" title={`Editar ${c.nombre}`} aria-label={`Editar ${c.nombre}`}><Pencil class="size-5" aria-hidden="true" /></button>
+					</span>
+				</li>
+			);
+		})}
+	</ul>
 
-								<div class="space-y-5 border-t border-gray-100 bg-gray-50/50 px-5 py-4 sm:px-6">
-									<form method="post" class="flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-white p-4">
-										<input type="hidden" name="accion" value="coleccion" /><input type="hidden" name="id" value={c.id} />
-										<input name="nombre" value={c.nombre} required maxlength="60" aria-label="Nombre de la colección" class="campo h-10 w-full sm:flex-1" />
-										<Interruptor etiqueta="Visible" nombre="activa" marcado={c.activa === 1} />
-										<button class="btn btn-secundario" title="Guardar" aria-label="Guardar colección"><Save class="size-4" aria-hidden="true" />Guardar</button>
-										<a href={`/admin/buscadores/coleccion/${c.id}`} class="btn-icono" title="Buscadores y redes" aria-label={`Buscadores y redes de ${c.nombre}`}><Search class="size-5" aria-hidden="true" /></a>
-									</form>
-
-									<section aria-label={`Productos de ${c.nombre}`}>
-										<h3 class="mb-2 text-sm font-medium text-gray-800">En esta colección ({dentro.length})</h3>
-										{dentro.length === 0 && <p class="text-theme-xs text-gray-500">Todavía no tiene productos. Usá «Agregar productos».</p>}
-										<ul class="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white empty:hidden">
-											{dentro.map((p) => (
-												<li class="flex items-center gap-3 px-3 py-2">
-													{foto(p.foto) ? <img src={foto(p.foto)!} alt="" loading="lazy" class="size-10 shrink-0 rounded-lg bg-gray-100 object-cover" /> : <span class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-400"><ImageOff class="size-4" aria-hidden="true" /></span>}
-													<span class="min-w-0 flex-1"><span class="block truncate text-sm text-gray-800">{p.nombre}</span><span class="text-theme-xs block text-gray-500">{p.categoria}</span></span>
-													<Insignia color={ESTADO_COLOR[p.estado] ?? 'gris'}>{ESTADOS_PRODUCTO[p.estado] ?? p.estado}</Insignia>
-													<form method="post">
-														<input type="hidden" name="accion" value="coleccionProducto" /><input type="hidden" name="modo" value="quitar" />
-														<input type="hidden" name="coleccionId" value={c.id} /><input type="hidden" name="productoId" value={p.id} />
-														<button class="btn-icono hover:bg-error-50 hover:text-error-600" title="Quitar de la colección" aria-label={`Quitar ${p.nombre} de la colección`}><X class="size-4" aria-hidden="true" /></button>
-													</form>
-												</li>
-											))}
-										</ul>
-									</section>
-
-									<div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-gray-300 bg-white px-4 py-3">
-										<p class="text-theme-sm text-gray-600">{disponibles.length === 0 ? 'Todos tus productos ya están en esta colección.' : `${disponibles.length} ${disponibles.length === 1 ? 'producto disponible' : 'productos disponibles'} para agregar.`}</p>
-										<button type="button" data-agregar={JSON.stringify({ id: c.id, nombre: c.nombre, dentro: c.productoIds })} disabled={disponibles.length === 0} class="btn btn-primario"><PackagePlus class="size-4" aria-hidden="true" />Agregar productos</button>
-									</div>
-									{/* Borrar pide un segundo toque. Las prendas no se borran: solo se deshace la colección. */}
-									<details class="group/borrar flex justify-end">
-										<summary class="btn btn-peligro-suave group-open/borrar:hidden" aria-label={`Borrar la colección ${c.nombre}`}><Trash2 class="size-4" aria-hidden="true" />Borrar colección</summary>
-										<form method="post" class="flex flex-wrap items-center gap-3">
-											<p class="text-theme-xs text-gray-500">Las prendas siguen en la tienda.</p>
-											<input type="hidden" name="accion" value="borrarColeccion" /><input type="hidden" name="id" value={c.id} />
-											<button type="button" data-cancelar-borrado class="btn btn-secundario">Cancelar</button><button class="btn btn-peligro"><Trash2 class="size-4" aria-hidden="true" />¿Borrar?</button>
-										</form>
-									</details>
-								</div>
-							</details>
-						</li>
-					);
-				})}
-			</ul>
-		</Tarjeta>
-	</div>
+	<dialog id="editar-coleccion" class="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl p-0 backdrop:bg-gray-900/50" aria-labelledby="editar-coleccion-titulo">
+		<div class="space-y-4 p-5 sm:p-6">
+			<div class="flex items-center justify-between gap-3">
+				<h2 id="editar-coleccion-titulo" class="text-base font-medium text-gray-800">Editar colección</h2>
+				<button type="button" data-cerrar class="btn-icono" title="Cerrar" aria-label="Cerrar"><X class="size-5" aria-hidden="true" /></button>
+			</div>
+			<form method="post" class="space-y-4">
+				<input type="hidden" name="accion" value="coleccion" /><input type="hidden" name="id" />
+				<Campo etiqueta="Nombre" nombre="nombre" required maxlength="60" />
+				<div class="flex items-center justify-between gap-3">
+					<Interruptor etiqueta="Visible en la tienda" nombre="activa" />
+					<button class="btn btn-primario"><Save class="size-4" aria-hidden="true" />Guardar</button>
+				</div>
+			</form>
+			<div class="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4">
+				<a data-buscadores href="/admin/colecciones" class="btn btn-secundario"><Search class="size-4" aria-hidden="true" />Buscadores y redes</a>
+				<form method="post" data-borrar-coleccion><input type="hidden" name="accion" value="borrarColeccion" /><input type="hidden" name="id" /><button class="btn btn-peligro-suave"><Trash2 class="size-4" aria-hidden="true" />Borrar</button></form>
+			</div>
+		</div>
+	</dialog>
 
 	<dialog id="alta-coleccion" data-abrir={altaFallida ? '' : undefined} class="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl p-0 backdrop:bg-gray-900/50" aria-labelledby="alta-coleccion-titulo">
 		<form method="post" class="space-y-4 p-5 sm:p-6">
@@ -132,11 +102,11 @@ const ESTADO_COLOR: Record<string, 'verde' | 'gris' | 'ambar'> = { publicado: 'v
 		</form>
 	</dialog>
 
-	<dialog id="agregar-productos" class="m-auto h-[90vh] w-[calc(100%-1.5rem)] max-w-5xl overflow-hidden rounded-2xl p-0 backdrop:bg-gray-900/50" aria-labelledby="agregar-productos-titulo">
+	<dialog id="elegir-prendas" class="m-auto h-[90vh] w-[calc(100%-1.5rem)] max-w-5xl overflow-hidden rounded-2xl p-0 backdrop:bg-gray-900/50" aria-labelledby="elegir-prendas-titulo">
 		<form method="post" class="flex h-full min-h-0 flex-col">
-			<input type="hidden" name="accion" value="coleccionProducto" /><input type="hidden" name="modo" value="agregar" /><input type="hidden" name="coleccionId" />
+			<input type="hidden" name="accion" value="prendas" /><input type="hidden" name="id" />
 			<header class="flex items-center justify-between gap-3 border-b border-gray-200 px-5 py-4">
-				<h2 id="agregar-productos-titulo" class="min-w-0 truncate text-base font-medium text-gray-800">Agregar productos a «<span data-titulo></span>»</h2>
+				<h2 id="elegir-prendas-titulo" class="min-w-0 truncate text-base font-medium text-gray-800">Prendas de «<span data-titulo></span>»</h2>
 				<button type="button" data-cerrar class="btn-icono" title="Cerrar" aria-label="Cerrar"><X class="size-5" aria-hidden="true" /></button>
 			</header>
 
@@ -154,7 +124,7 @@ const ESTADO_COLOR: Record<string, 'verde' | 'gris' | 'ambar'> = { publicado: 'v
 				</label>
 				<label class="col-span-2 lg:col-span-1"><span class="sr-only">Ordenar por</span>
 					<select data-orden class="campo h-10 text-sm">
-						<option value="nuevos">Más nuevos</option>
+						<option value="nuevos">Primero las elegidas</option>
 						<option value="az">Nombre A–Z</option>
 						<option value="za">Nombre Z–A</option>
 						<option value="precio_asc">Menor precio</option>
@@ -166,7 +136,7 @@ const ESTADO_COLOR: Record<string, 'verde' | 'gris' | 'ambar'> = { publicado: 'v
 
 			<div class="flex items-center justify-between gap-3 border-b border-gray-100 px-5 py-2.5 text-sm">
 				<label class="flex cursor-pointer items-center gap-2.5 text-gray-700 select-none">
-					<input type="checkbox" data-todos class="size-4 rounded border-gray-300 accent-[var(--color-brand-500)]" />
+					<input type="checkbox" data-todos class="casilla" />
 					Seleccionar todos los que se ven
 				</label>
 				<span class="text-theme-xs text-gray-500" data-visibles role="status"></span>
@@ -191,33 +161,29 @@ const ESTADO_COLOR: Record<string, 'verde' | 'gris' | 'ambar'> = { publicado: 'v
 					</li>
 				))}
 			</ul>
-			<p data-vacio hidden class="flex-1 p-10 text-center text-sm text-gray-500">Ningún producto coincide con lo que buscás.</p>
+			<p data-vacio hidden class="flex-1 p-10 text-center text-sm text-gray-500">Ninguna prenda coincide con lo que buscás.</p>
 
 			<footer class="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 px-5 py-4">
-				<span class="text-sm font-medium text-gray-700" data-seleccionados role="status">Ninguno seleccionado</span>
+				<span class="text-sm font-medium text-gray-700" data-seleccionados role="status">Ninguna elegida</span>
 				<div class="flex items-center gap-2">
 					<button type="button" data-cerrar class="btn btn-secundario">Cancelar</button>
-					<button class="btn btn-primario" data-confirmar disabled><PackagePlus class="size-4" aria-hidden="true" /><span>Agregar</span></button>
+					<button class="btn btn-primario"><Save class="size-4" aria-hidden="true" />Guardar</button>
 				</div>
 			</footer>
 		</form>
 	</dialog>
 </Panel>
-<script src="../../scripts/agregar-productos.ts"></script>
+<script src="../../scripts/elegir-prendas.ts"></script>
 <script src="../../scripts/alta.ts"></script>
-
 <script>
-const buscar = document.querySelector<HTMLInputElement>('[data-buscar-catalogo]');
-const filas = [...document.querySelectorAll<HTMLElement>('li[id^="coleccion-"]')];
-const normal = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-buscar?.addEventListener('input', () => {
- const q = normal(buscar.value.trim());
- filas.forEach((fila) => { fila.hidden = !normal(fila.querySelector('summary')?.textContent ?? '').includes(q); });
- const vacio = document.querySelector<HTMLElement>('[data-sin-resultados]');
- if (vacio) vacio.hidden = filas.some((f) => !f.hidden);
-});
-</script>
+	import { confirmar } from '../../scripts/dialogo-panel';
 
-<script>
-document.querySelectorAll('[data-cancelar-borrado]').forEach((boton) => boton.addEventListener('click', () => boton.closest('details')?.removeAttribute('open')));
+	const ventana = document.querySelector<HTMLDialogElement>('#editar-coleccion')!;
+	const id = ventana.querySelector<HTMLInputElement>('input[name=id]')!;
+	id.addEventListener('change', () => (ventana.querySelector<HTMLAnchorElement>('[data-buscadores]')!.href = `/admin/buscadores/coleccion/${id.value}`));
+	const borrar = ventana.querySelector<HTMLFormElement>('[data-borrar-coleccion]')!;
+	borrar.addEventListener('submit', async (e) => {
+		e.preventDefault();
+		if (await confirmar('¿Borrar esta colección?\n\nLas prendas siguen en la tienda.')) borrar.submit();
+	});
 </script>

@@ -1,0 +1,167 @@
+---
+// La página /links de la tienda (la de la bio de Instagram): los botones, su orden y cuáles se ven, con la vista previa al lado.
+import { ChevronDown, Copy, ExternalLink, GripVertical, ImagePlus, Link2, Pencil, Plus, Save, Trash2, X } from '@lucide/astro';
+import Campo from '../../components/panel/Campo.astro';
+import TiendaNav from '../../components/panel/TiendaNav.astro';
+import Vacio from '../../components/panel/Vacio.astro';
+import IconoLink from '../../components/tienda/IconoLink.astro';
+import Panel from '../../layouts/Panel.astro';
+import { api, leer } from '../../lib/api';
+import { errorDe, marcado, txt } from '../../lib/panel';
+
+export const prerender = false;
+
+// Los íconos que se pueden elegir y qué se espera en «Dirección» con cada uno.
+const ICONOS = [
+  ['instagram', 'Instagram', 'https://instagram.com/tuusuario'],
+  ['google', 'Reseñas de Google', 'https://g.page/r/…'],
+  ['facebook', 'Facebook', 'https://facebook.com/tupagina'],
+  ['whatsapp', 'WhatsApp', '+54 9 351 000 0000'],
+  ['tiktok', 'TikTok', 'https://tiktok.com/@tuusuario'],
+  ['tienda', 'Tienda online', 'https://sukhaind.com.ar'],
+  ['ubicacion', 'Ubicación (Google Maps)', 'https://maps.app.goo.gl/…'],
+  ['email', 'Email', 'hola@tudominio.com'],
+  ['personalizado', 'Otro link', 'https://…'],
+] as const;
+const nombreIcono = Object.fromEntries(ICONOS.map(([k, n]) => [k, n]));
+
+let error = '';
+let altaFallida = false;
+if (Astro.request.method === 'POST') {
+  const f = await Astro.request.formData();
+  const accion = String(f.get('accion'));
+  const id = f.get('id');
+  let r: Response | undefined;
+  if (accion === 'cabecera') {
+    for (const [clave, campo] of [['links_titulo', 'titulo'], ['links_descripcion', 'descripcion']]) {
+      r = await api(Astro.request, `/api/admin/configuracion/${clave}`, { valor: String(f.get(campo) ?? '').trim() }, 'PUT');
+      if (!r.ok) break;
+    }
+  } else if (accion === 'quitarLogo') {
+    r = await api(Astro.request, '/api/admin/links/logo', undefined, 'DELETE');
+  } else if (accion === 'borrar') {
+    r = await api(Astro.request, `/api/admin/links/${id}`, undefined, 'DELETE');
+  } else {
+    const datos = { titulo: txt(f, 'titulo') ?? '', url: txt(f, 'url') ?? '', icono: String(f.get('icono') ?? 'personalizado'), activo: marcado(f, 'activo') };
+    r = id ? await api(Astro.request, `/api/admin/links/${id}`, datos, 'PATCH') : await api(Astro.request, '/api/admin/links', datos);
+    altaFallida = !id && !r.ok;
+  }
+  if (r?.ok) return Astro.redirect(`${Astro.url.pathname}?ok`, 303);
+  if (r) error = await errorDe(r);
+}
+
+const { links, cabecera } = await leer<{ links: any[]; cabecera: { titulo: string; descripcion: string; logoPropio: string | null; logo: string | null } }>(Astro.request, '/api/admin/links');
+const direccion = `${Astro.url.host}/links`;
+const dialogo = 'm-auto w-[calc(100%-2rem)] max-w-md rounded-[22px] p-0 backdrop:bg-gray-900/50';
+const sinHttp = (u: string) => u.replace(/^(https?:\/\/|mailto:|tel:)/, '').replace(/\/$/, '');
+---
+
+<Panel titulo="Links" error={error} hoja={540}>
+	<TiendaNav slot="secciones" actual="/admin/links" />
+	<button slot="acciones" type="button" data-alta="alta-link" class="btn btn-primario"><Plus class="size-[18px]" aria-hidden="true" />Nuevo link</button>
+
+	<div class="flex flex-wrap items-center gap-3.5">
+		<a href="/links" target="_blank" rel="noopener" class="flex min-h-11 items-center gap-2 text-base font-bold text-brand-500 underline underline-offset-4">{direccion}<ExternalLink class="size-[18px]" aria-hidden="true" /></a>
+		<button type="button" data-copiar={`https://${direccion}`} class="btn btn-secundario"><Copy class="size-[18px]" aria-hidden="true" /><span>Copiar</span></button>
+	</div>
+	<div>
+		{links.length === 0 && <Vacio texto="Todavía no cargaste ningún link"><Link2 aria-hidden="true" /></Vacio>}
+		<ul data-lista data-orden="/api/admin/links/orden">
+			{links.map((l) => (
+				<li data-id={l.id} class="flex min-h-[73px] items-center gap-3.5 border-b border-gray-300 bg-white">
+					<button type="button" data-asa class="-mr-1.5 flex h-11 w-[18px] flex-none cursor-grab touch-none items-center justify-center text-gray-400" title="Arrastrar para ordenar" aria-label={`Ordenar el link ${l.titulo}`}><GripVertical class="size-[18px]" aria-hidden="true" /></button>
+					<span class="flex size-11 flex-none items-center justify-center rounded-[13px] bg-[#f0eeea]"><IconoLink icono={l.icono} class="size-[22px]" /></span>
+					<span class="flex min-w-0 flex-1 flex-col gap-[3px]"><span class="truncate text-[17px] leading-[1.2] font-bold">{l.titulo}</span><span data-detalle={sinHttp(l.url)} class="truncate text-sm leading-[1.2] font-medium text-gray-500">{l.activo ? sinHttp(l.url) : 'Oculto'}</span></span>
+					<input type="checkbox" role="switch" class="interruptor" data-visible={l.id} checked={Boolean(l.activo)} aria-label={`Mostrar ${l.titulo}`} />
+					<button type="button" data-editar="editar-link" data-datos={JSON.stringify({ id: l.id, titulo: l.titulo, url: l.icono === 'email' ? l.url.replace(/^mailto:/, '') : l.url, icono: l.icono, activo: Boolean(l.activo) })} class="flex size-10 flex-none cursor-pointer items-center justify-center rounded-xl bg-gray-100 text-gray-500 hover:bg-[#ebe8e2] hover:text-gray-900" title={`Editar ${l.titulo}`} aria-label={`Editar ${l.titulo}`}><Pencil class="size-5" aria-hidden="true" /></button>
+				</li>
+			))}
+		</ul>
+		<p data-estado role="status" class="mt-3 text-sm font-medium text-gray-500 empty:hidden"></p>
+	</div>
+
+	<details class="group">
+		<summary class="btn btn-secundario w-fit cursor-pointer list-none [&::-webkit-details-marker]:hidden"><ImagePlus class="size-[18px]" aria-hidden="true" />Logo y texto<ChevronDown class="size-[17px] text-gray-500 group-open:rotate-180" aria-hidden="true" /></summary>
+		<div class="mt-4 flex max-w-xl flex-col gap-5">
+			<div class="flex items-center gap-4">
+					<div class="flex h-16 w-32 shrink-0 items-center justify-center rounded-xl bg-gray-100 px-2">
+						{cabecera.logo ? <img src={cabecera.logo} alt="Logo de la página" class="max-h-12 max-w-full object-contain" /> : <span class="text-theme-xs font-semibold tracking-widest text-gray-400">SUKHÄ</span>}
+					</div>
+					<div class="min-w-0 flex-1">
+						<div class="flex flex-wrap items-center gap-2">
+							<form data-subida="/api/admin/links/logo" data-auto data-tamanos='{"logo":600}' class="flex items-center gap-2">
+								<label class="btn btn-secundario cursor-pointer">
+									<ImagePlus class="size-[18px]" aria-hidden="true" />{cabecera.logoPropio ? 'Cambiar' : 'Subir'}
+									<input type="file" name="foto" accept="image/*" required class="sr-only" />
+								</label>
+								<p data-estado class="text-theme-xs text-gray-500" role="status"></p>
+							</form>
+							{cabecera.logoPropio && (
+								<details class="group flex items-center">
+									<summary class="btn btn-peligro-suave group-open:hidden" aria-label="Quitar el logo propio" title="Quitar"><Trash2 class="size-[18px]" aria-hidden="true" /></summary>
+									<form method="post">
+										<input type="hidden" name="accion" value="quitarLogo" />
+										<button class="btn btn-peligro"><Trash2 class="size-[18px]" aria-hidden="true" />¿Borrar?</button>
+									</form>
+								</details>
+							)}
+						</div>
+						<p class="text-theme-xs mt-2 text-gray-500">{cabecera.logoPropio ? 'Logo propio de esta página.' : 'Sin logo propio se usa el de la tienda (Ajustes).'}</p>
+					</div>
+				</div>
+			<form method="post" class="flex flex-col gap-4" autocomplete="off">
+					<input type="hidden" name="accion" value="cabecera" />
+					<Campo etiqueta="Título de la pestaña" nombre="titulo" valor={cabecera.titulo} maxlength="60" placeholder="Sukhä" ayuda="Se ve en la pestaña del navegador y en Google, no en la página: arriba solo va el logo. Vacío = el nombre de la tienda." />
+					<Campo etiqueta="Texto" nombre="descripcion" tipo="area" valor={cabecera.descripcion} maxlength="200" rows="3" placeholder="Ropa para mujer. Envíos a todo el país." ayuda="Una o dos líneas debajo del logo. Opcional: vacío = no se muestra nada." />
+					<button class="btn btn-primario w-fit"><Save class="size-[18px]" aria-hidden="true" />Guardar</button>
+				</form>
+		</div>
+	</details>
+
+	{/* La página de verdad, achicada al ancho del diseño (300 de 390 px). */}
+	<div slot="hoja" class="flex justify-center rounded-[28px] bg-[#e7e4dd] py-10 lg:h-[calc(100dvh-125px)] lg:items-center lg:py-0">
+		<div class="h-[600px] w-[300px] overflow-hidden rounded-[36px] bg-white"><iframe data-vista title="Vista previa de la página de links" src="/links?vista-previa=1" class="h-[780px] w-[390px] origin-top-left scale-[0.7693] border-0"></iframe></div>
+	</div>
+
+	{[
+		['alta-link', 'Nuevo link', false, altaFallida],
+		['editar-link', 'Editar link', true, false],
+	].map(([id, titulo, edicion, abrir]) => (
+		<dialog id={id as string} data-abrir={abrir ? '' : undefined} class={dialogo} aria-labelledby={`${id}-titulo`}>
+			<div class="space-y-4 p-5 sm:p-6">
+				<div class="flex items-center justify-between gap-3">
+					<h2 id={`${id}-titulo`} class="text-lg font-bold">{titulo}</h2>
+					<button type="button" data-cerrar class="btn-icono" title="Cerrar" aria-label="Cerrar"><X class="size-5" aria-hidden="true" /></button>
+				</div>
+				<form method="post" class="space-y-4" autocomplete="off">
+					{edicion && <input type="hidden" name="id" />}
+					<Campo etiqueta="Ícono" nombre="icono" tipo="select" data-icono>
+						{ICONOS.map(([k, n, ej]) => <option value={k} data-ejemplo={ej} selected={k === 'personalizado'}>{n}</option>)}
+					</Campo>
+					<Campo etiqueta="Título del botón" nombre="titulo" required maxlength="60" placeholder="Seguinos en Instagram" />
+					<Campo etiqueta="Dirección" nombre="url" required maxlength="500" placeholder="https://…" ayuda="Un link https, un email o un teléfono. Con WhatsApp alcanza con el número, con código de país." />
+					<label class="flex cursor-pointer items-center gap-3 text-sm font-medium text-gray-700 select-none">
+						<input type="checkbox" name="activo" checked class="casilla" />
+						Mostrar en la página
+					</label>
+					<button class="btn btn-primario"><Save class="size-[18px]" aria-hidden="true" />Guardar</button>
+				</form>
+				{edicion && (
+					<form method="post" class="border-t border-gray-100 pt-4">
+						<input type="hidden" name="accion" value="borrar" />
+						<input type="hidden" name="id" />
+						<details class="group">
+							<summary class="btn btn-peligro-suave group-open:hidden"><Trash2 class="size-[18px]" aria-hidden="true" />Eliminar este link</summary>
+							<button class="btn btn-peligro"><Trash2 class="size-[18px]" aria-hidden="true" />Confirmar: se borra para siempre</button>
+						</details>
+					</form>
+				)}
+			</div>
+		</dialog>
+	))}
+</Panel>
+
+<script src="../../scripts/alta.ts"></script>
+<script src="../../scripts/fotos.ts"></script>
+<script src="../../scripts/links.ts"></script>
+<script src="../../scripts/ventas-online.ts"></script>

@@ -1,87 +1,133 @@
 ---
-import DescuentosNav from '../../components/panel/DescuentosNav.astro';
-import { CalendarClock, Gift, Layers, Pause, Pencil, Percent, Plus, Save, Tag, X } from '@lucide/astro';
+// Descuentos: los que se aplican solos (por transferencia, liquidaciones, 2x1 y 3x2) y los cupones, que piden un código.
+import { Copy, Pencil, Plus, Save, Tag, TicketPercent, X } from '@lucide/astro';
 import Campo from '../../components/panel/Campo.astro';
-import Insignia from '../../components/panel/Insignia.astro';
+import Filtros from '../../components/panel/Filtros.astro';
 import Interruptor from '../../components/panel/Interruptor.astro';
-import Tarjeta from '../../components/panel/Tarjeta.astro';
 import Vacio from '../../components/panel/Vacio.astro';
 import Panel from '../../layouts/Panel.astro';
 import { api, leer } from '../../lib/api';
-import { deCampoFecha, dia, entero, errorDe, marcado, paraCampoFecha, txt } from '../../lib/panel';
+import { centavos, deCampoFecha, dia, enCampo, entero, errorDe, marcado, paraCampoFecha, pesos, txt } from '../../lib/panel';
 
 export const prerender = false;
-if (Astro.url.searchParams.get('tipo') === 'cupones') return Astro.rewrite('/admin/cupones' + (Astro.url.searchParams.has('ok') ? '?ok' : ''));
 
 let error = '';
-let altaFallida = false;
+let altaFallida = '';
 if (Astro.request.method === 'POST') {
   const f = await Astro.request.formData();
   const id = f.get('id');
+  const de = String(f.get('de') ?? '');
   const tipo = String(f.get('tipo') ?? '');
-  const porcentaje = entero(f, 'porcentaje');
-  const comunes = { nombre: txt(f, 'nombre'), desde: deCampoFecha(txt(f, 'desde')), hasta: deCampoFecha(txt(f, 'hasta')) };
-  let r;
-  if (id) {
-    r = await api(Astro.request, `/api/admin/promociones/${id}`, { ...comunes, ...(tipo === 'liquidacion' && porcentaje !== null ? { porcentaje } : {}), activa: marcado(f, 'activa') }, 'PATCH');
+  let r: Response | null = null;
+  if (de === 'activar') r = await api(Astro.request, `/api/admin/promociones/${id}`, { activa: marcado(f, 'activa') }, 'PATCH');
+  else if (de === 'transferencia') r = await api(Astro.request, '/api/admin/configuracion/descuento_transferencia_porcentaje', { valor: entero(f, 'porcentaje') ?? 0 }, 'PUT');
+  else if (de === 'cupon') {
+    const minimo = centavos(f, 'minimo');
+    // El "valor" es un porcentaje o un monto en pesos, según el tipo.
+    const valor = tipo === 'monto' ? centavos(f, 'valor') : tipo === 'porcentaje' ? entero(f, 'valor') : 0;
+    if (Number.isNaN(minimo) || (!id && (valor === null || Number.isNaN(valor)))) error = 'Revisá los números del cupón.';
+    else {
+      const comunes = { minimoCentavos: minimo ?? 0, usosMaximos: entero(f, 'usosMaximos'), venceEn: deCampoFecha(txt(f, 'venceEn')) };
+      r = id
+        ? await api(Astro.request, `/api/admin/cupones/${id}`, { ...comunes, activo: marcado(f, 'activo') }, 'PATCH')
+        : await api(Astro.request, '/api/admin/cupones', { ...comunes, codigo: txt(f, 'codigo'), tipo, valor });
+    }
   } else {
-    // El alcance viaja como «c:ID» (categoría) o «k:ID» (colección).
-    const [clase, destino] = String(f.get('alcance') ?? '').split(':');
-    r = await api(Astro.request, '/api/admin/promociones', {
-      ...comunes,
-      tipo,
-      porcentaje: tipo === 'liquidacion' ? porcentaje : null,
-      categoriaId: clase === 'c' ? Number(destino) : null,
-      coleccionId: clase === 'k' ? Number(destino) : null,
-    });
+    const porcentaje = entero(f, 'porcentaje');
+    const comunes = { nombre: txt(f, 'nombre'), desde: deCampoFecha(txt(f, 'desde')), hasta: deCampoFecha(txt(f, 'hasta')) };
+    if (id) r = await api(Astro.request, `/api/admin/promociones/${id}`, { ...comunes, ...(tipo === 'liquidacion' && porcentaje !== null ? { porcentaje } : {}), activa: marcado(f, 'activa') }, 'PATCH');
+    else {
+      // El alcance viaja como «c:ID» (categoría) o «k:ID» (colección).
+      const [clase, destino] = String(f.get('alcance') ?? '').split(':');
+      r = await api(Astro.request, '/api/admin/promociones', { ...comunes, tipo, porcentaje: tipo === 'liquidacion' ? porcentaje : null, categoriaId: clase === 'c' ? Number(destino) : null, coleccionId: clase === 'k' ? Number(destino) : null });
+    }
   }
-  if (r.ok) return Astro.redirect(`${Astro.url.pathname}?ok`, 303);
-  altaFallida = !id;
-  error = await errorDe(r);
+  if (r?.ok) return Astro.redirect(`/admin/promociones?${de === 'cupon' ? 'ver=cupones&' : ''}ok`, 303);
+  if (!id && ['cupon', 'promocion'].includes(de)) altaFallida = de;
+  if (r) error = await errorDe(r);
 }
 
-const [promociones, categorias, colecciones] = await Promise.all([
+const [promociones, cupones, categorias, colecciones, config] = await Promise.all([
   leer<any[]>(Astro.request, '/api/admin/promociones'),
+  leer<any[]>(Astro.request, '/api/admin/cupones'),
   leer<any[]>(Astro.request, '/api/admin/categorias'),
   leer<any[]>(Astro.request, '/api/admin/colecciones'),
+  leer<any>(Astro.request, '/api/admin/configuracion'),
 ]);
+const soloCupones = Astro.url.searchParams.get('ver') === 'cupones' || Astro.url.searchParams.get('tipo') === 'cupones';
 const ahora = new Date().toISOString();
-const estado = (p: any) => (!p.activa ? 'pausada' : p.hasta && p.hasta <= ahora ? 'terminada' : p.desde && p.desde > ahora ? 'programada' : 'vigente');
-const titulo = (p: any) => (p.tipo === 'liquidacion' ? `${p.porcentaje}% de descuento` : p.tipo === '2x1' ? '2x1: llevando 2 pagás 1' : '3x2: llevando 3 pagás 2');
+const transferencia: number = config.descuento_transferencia_porcentaje ?? 0;
+const terminada = (p: any) => p.hasta && p.hasta <= ahora;
+const enMarcha = (p: any) => p.activa && !terminada(p);
+const cuando = (p: any) => (terminada(p) ? `terminó el ${dia(p.hasta)}` : [p.desde && p.desde > ahora && `desde el ${dia(p.desde)}`, p.hasta && `hasta el ${dia(p.hasta)}`].filter(Boolean).join(' ') || 'siempre');
+const beneficio = (c: any) => (c.tipo === 'porcentaje' ? `${c.valor}% de descuento` : c.tipo === 'monto' ? `${pesos(c.valor)} de descuento` : 'Envío sin cargo');
+const freno = (c: any) => (!c.activo ? 'Pausado' : c.venceEn && c.venceEn < ahora ? 'Vencido' : c.usosMaximos !== null && c.usos >= c.usosMaximos ? 'Agotado' : '');
+const fila = 'flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-gray-300 py-5 lg:gap-x-6';
+const cuadro = (prendido: any) => ['flex h-[68px] w-[88px] flex-none items-center justify-center rounded-[18px] text-2xl font-extrabold tracking-[-0.03em] lg:h-[84px] lg:w-[120px] lg:text-[32px]', prendido ? 'text-brand-500 bg-[#ead9d1]' : 'bg-[#f0eeea] text-gray-500'];
+const boton = 'flex size-10 flex-none cursor-pointer items-center justify-center rounded-xl bg-gray-100 text-gray-500 hover:bg-[#ebe8e2] hover:text-gray-900';
 ---
 
-<Panel titulo="Promociones y cupones" error={error}>
- <DescuentosNav cupones={false} />
-	<button slot="acciones" type="button" data-alta="alta-promocion" class="btn btn-primario"><Plus class="size-4" aria-hidden="true" />Nueva promoción</button>
+<Panel titulo="Descuentos" error={error}>
+	<Fragment slot="acciones">
+		<button type="button" data-alta="alta-cupon" class="btn btn-secundario"><TicketPercent class="size-[18px]" aria-hidden="true" />Nuevo cupón</button>
+		<button type="button" data-alta="alta-promocion" class="btn btn-primario"><Plus class="size-[18px]" aria-hidden="true" />Nueva promoción</button>
+	</Fragment>
+	<Filtros etiqueta="Tipo de descuento" ver={soloCupones ? 'cupones' : ''} opciones={[['', 'Se aplican solos', promociones.length + 1], ['cupones', 'Cupones', cupones.length]]} />
 
-	{promociones.length === 0 && <Tarjeta alRas><Vacio texto="Todavía no hay promociones"><Tag aria-hidden="true" /></Vacio></Tarjeta>}
+	{!soloCupones && (
+		<ul>
+			<li class={fila}>
+				<span class:list={cuadro(transferencia)}>{transferencia}%</span>
+				<span class="flex min-w-0 flex-1 flex-col gap-[3px]"><span class="text-[17px] leading-[1.2] font-bold lg:text-[19px]">Pagando por transferencia</span><span class="text-sm leading-[1.2] font-medium text-gray-500">Toda la tienda · {transferencia ? 'siempre' : 'apagado'}</span></span>
+				{/* Apagarlo es dejarlo en 0; al prenderlo hay que decir de cuánto es. */}
+				<form method="post" class="flex"><input type="hidden" name="de" value="transferencia" /><input type="hidden" name="porcentaje" value="0" /><input type="checkbox" role="switch" class="interruptor" checked={transferencia > 0} aria-label="Activo: Pagando por transferencia" data-enviar={transferencia ? '' : undefined} data-abre={transferencia ? undefined : ''} /></form>
+				<button type="button" data-editar="editar-transferencia" data-datos={JSON.stringify({ porcentaje: transferencia })} class={boton} title="Editar" aria-label="Editar Pagando por transferencia"><Pencil class="size-5" aria-hidden="true" /></button>
+			</li>
+			{promociones.map((p) => (
+				<li class={fila} data-promocion={p.id}>
+					<span class:list={cuadro(enMarcha(p))}>{p.tipo === 'liquidacion' ? `${p.porcentaje}%` : p.tipo.replace('x', '×')}</span>
+					<span class="flex min-w-0 flex-1 flex-col gap-[3px]"><span class="text-[17px] leading-[1.2] font-bold lg:text-[19px]">{p.nombre}</span><span class="text-sm leading-[1.2] font-medium text-gray-500">{p.categoria ? `Categoría ${p.categoria}` : `Colección ${p.coleccion}`} · {cuando(p)}</span></span>
+					{p.tipo !== 'liquidacion' && <span class="text-[15px] leading-[1.2] font-semibold text-gray-500 max-lg:hidden">{p.ventas} {p.ventas === 1 ? 'venta' : 'ventas'}</span>}
+					<form method="post" class="flex"><input type="hidden" name="de" value="activar" /><input type="hidden" name="id" value={p.id} /><input type="checkbox" role="switch" name="activa" class="interruptor" checked={Boolean(enMarcha(p))} disabled={terminada(p)} title={terminada(p) ? 'Ya terminó: cambiale la fecha para volver a usarla' : undefined} aria-label={`Activa: ${p.nombre}`} data-enviar /></form>
+					<button type="button" data-editar="editar-promocion" data-datos={JSON.stringify({ id: p.id, nombre: p.nombre, tipo: p.tipo, porcentaje: p.porcentaje, desde: paraCampoFecha(p.desde), hasta: paraCampoFecha(p.hasta), activa: p.activa === 1 })} class={boton} title="Editar" aria-label={`Editar ${p.nombre}`}><Pencil class="size-5" aria-hidden="true" /></button>
+				</li>
+			))}
+		</ul>
+	)}
 
-	<div class="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
-		{promociones.map((p) => {
-			const e = estado(p);
-			const Icono = p.tipo === 'liquidacion' ? Percent : Gift;
-			return (
-				<article class:list={['rounded-2xl border border-gray-200 bg-white p-5', (e === 'pausada' || e === 'terminada') && 'opacity-70']}>
-					<div class="flex items-start justify-between gap-3">
-						<span class="bg-brand-50 text-brand-500 flex size-11 shrink-0 items-center justify-center rounded-xl"><Icono class="size-5" aria-hidden="true" /></span>
-						{e === 'vigente' ? <Insignia color="verde">Vigente</Insignia> : e === 'programada' ? <Insignia color="azul">Programada</Insignia> : e === 'terminada' ? <Insignia color="rojo">Terminada</Insignia> : <Insignia><Pause aria-hidden="true" />Pausada</Insignia>}
-					</div>
-					<p class="text-theme-xl mt-3 font-semibold text-gray-800">{p.nombre}</p>
-					<p class="text-theme-sm text-gray-500">{titulo(p)}</p>
-					<ul class="text-theme-xs mt-3 space-y-1 text-gray-500">
-						<li class="flex items-center gap-1.5"><Layers class="size-3.5" aria-hidden="true" />{p.categoria ? `Categoría ${p.categoria}` : `Colección ${p.coleccion}`}</li>
-						<li class="flex items-center gap-1.5"><CalendarClock class="size-3.5" aria-hidden="true" />{p.desde ? `Desde ${dia(p.desde)}` : 'Desde ya'}{p.hasta ? ` hasta ${dia(p.hasta)}` : ', sin fecha de fin'}</li>
-					</ul>
-					<button type="button" data-editar="editar-promocion" data-datos={JSON.stringify({ id: p.id, nombre: p.nombre, tipo: p.tipo, porcentaje: p.porcentaje, desde: paraCampoFecha(p.desde), hasta: paraCampoFecha(p.hasta), activa: p.activa === 1 })} class="hover:text-brand-500 text-theme-sm mt-4 inline-flex items-center gap-1.5 border-t border-gray-100 pt-3 font-medium text-gray-500"><Pencil class="size-4" aria-hidden="true" />Editar</button>
-				</article>
-			);
-		})}
-	</div>
+	{!soloCupones && cupones.length > 0 && <h2 class="flex min-h-9 items-center text-lg font-bold">Cupones</h2>}
+	{soloCupones && cupones.length === 0 && <Vacio texto="Todavía no hay cupones"><Tag aria-hidden="true" /></Vacio>}
+	<ul class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+		{cupones.map((c) => (
+			<li class:list={['flex min-w-0 items-center gap-4 max-lg:flex-wrap rounded-[20px] border-2 border-dashed border-[#b9b2a6] px-5 py-5 lg:px-6', freno(c) && 'text-gray-500']} data-cupon={c.codigo}>
+				<TicketPercent class:list={['size-7 flex-none', !freno(c) && 'text-brand-500']} aria-hidden="true" />
+				<span class="flex min-w-0 flex-1 flex-col gap-[3px] max-lg:basis-[70%]">
+					<span class="text-[22px] leading-[1.2] font-bold break-all">{c.codigo}</span>
+					<span class="text-sm leading-[1.3] font-medium text-gray-500">{[beneficio(c), c.minimoCentavos && `desde ${pesos(c.minimoCentavos)}`, c.venceEn && !freno(c) && `hasta el ${dia(c.venceEn)}`].filter(Boolean).join(' · ')}</span>
+				</span>
+				{freno(c) && <span class="chip bg-[#f0eeea]">{freno(c)}</span>}
+				<span class="text-[15px] leading-[1.2] font-semibold whitespace-nowrap text-gray-500">{c.usos}{c.usosMaximos ? ` de ${c.usosMaximos}` : ''} {c.usos === 1 && !c.usosMaximos ? 'uso' : 'usos'}</span>
+				<span class="flex gap-2 max-lg:ml-auto">
+					<button type="button" data-copiar={c.codigo} class={boton} title={`Copiar ${c.codigo}`} aria-label={`Copiar ${c.codigo}`}><Copy class="size-5" aria-hidden="true" /><span class="sr-only"></span></button>
+					<button type="button" data-editar="editar-cupon" data-datos={JSON.stringify({ codigo: c.codigo, id: c.id, minimo: enCampo(c.minimoCentavos), usosMaximos: c.usosMaximos, venceEn: paraCampoFecha(c.venceEn), activo: c.activo === 1 })} class={boton} title="Editar" aria-label={`Editar ${c.codigo}`}><Pencil class="size-5" aria-hidden="true" /></button>
+				</span>
+			</li>
+		))}
+	</ul>
 
-	<dialog id="alta-promocion" data-abrir={altaFallida ? '' : undefined} class="m-auto w-[calc(100%-2rem)] max-w-lg rounded-2xl p-0 backdrop:bg-gray-900/50" aria-labelledby="alta-promocion-titulo">
-		<form method="post" class="space-y-4 p-5 sm:p-6">
+	<dialog id="editar-transferencia" class="m-auto w-[calc(100%-2rem)] max-w-sm rounded-[22px] p-0 backdrop:bg-gray-900/50" aria-labelledby="editar-transferencia-titulo">
+		<form method="post" class="flex flex-col gap-4 p-5 sm:p-6">
+			<input type="hidden" name="de" value="transferencia" />
+			<div class="flex items-center justify-between gap-3"><h2 id="editar-transferencia-titulo" class="text-lg font-bold">Pagando por transferencia</h2><button type="button" data-cerrar class="btn-icono" title="Cerrar" aria-label="Cerrar"><X class="size-5" aria-hidden="true" /></button></div>
+			<Campo etiqueta="Descuento (0 = sin descuento)" nombre="porcentaje" tipo="number" prefijo="%" min="0" max="90" required />
+			<button class="btn btn-primario"><Save class="size-[18px]" aria-hidden="true" />Guardar</button>
+		</form>
+	</dialog>
+	<dialog id="alta-promocion" data-abrir={altaFallida === 'promocion' ? '' : undefined} class="m-auto w-[calc(100%-2rem)] max-w-lg rounded-[22px] p-0 backdrop:bg-gray-900/50" aria-labelledby="alta-promocion-titulo">
+		<form method="post" class="flex flex-col gap-4 p-5 sm:p-6">
+			<input type="hidden" name="de" value="promocion" />
 			<div class="flex items-center justify-between gap-3">
-				<h2 id="alta-promocion-titulo" class="text-base font-medium text-gray-800">Nueva promoción</h2>
+				<h2 id="alta-promocion-titulo" class="text-lg font-bold">Nueva promoción</h2>
 				<button type="button" data-cerrar class="btn-icono" title="Cerrar" aria-label="Cerrar"><X class="size-5" aria-hidden="true" /></button>
 			</div>
 			<Campo etiqueta="Nombre" nombre="nombre" required maxlength="60" placeholder="Liquidación de verano" />
@@ -105,14 +151,15 @@ const titulo = (p: any) => (p.tipo === 'liquidacion' ? `${p.porcentaje}% de desc
 				<Campo etiqueta="Empieza" nombre="desde" tipo="datetime-local" ayuda="Vacío = empieza ya." />
 				<Campo etiqueta="Termina" nombre="hasta" tipo="datetime-local" ayuda="Vacío = sin fecha de fin." />
 			</div>
-			<button class="btn btn-primario"><Plus class="size-4" aria-hidden="true" />Crear promoción</button>
+			<button class="btn btn-primario"><Plus class="size-[18px]" aria-hidden="true" />Crear promoción</button>
 		</form>
 	</dialog>
 
-	<dialog id="editar-promocion" class="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl p-0 backdrop:bg-gray-900/50" aria-labelledby="editar-promocion-titulo">
-		<form method="post" class="space-y-4 p-5 sm:p-6">
+	<dialog id="editar-promocion" class="m-auto w-[calc(100%-2rem)] max-w-md rounded-[22px] p-0 backdrop:bg-gray-900/50" aria-labelledby="editar-promocion-titulo">
+		<form method="post" class="flex flex-col gap-4 p-5 sm:p-6">
+			<input type="hidden" name="de" value="promocion" />
 			<div class="flex items-center justify-between gap-3">
-				<h2 id="editar-promocion-titulo" class="text-base font-medium text-gray-800">Editar promoción</h2>
+				<h2 id="editar-promocion-titulo" class="text-lg font-bold">Editar promoción</h2>
 				<button type="button" data-cerrar class="btn-icono" title="Cerrar" aria-label="Cerrar"><X class="size-5" aria-hidden="true" /></button>
 			</div>
 			<input type="hidden" name="id" />
@@ -125,7 +172,50 @@ const titulo = (p: any) => (p.tipo === 'liquidacion' ? `${p.porcentaje}% de desc
 			</div>
 			<div class="flex items-center justify-between gap-3">
 				<Interruptor etiqueta="Activa" nombre="activa" />
-				<button class="btn btn-primario"><Save class="size-4" aria-hidden="true" />Guardar</button>
+				<button class="btn btn-primario"><Save class="size-[18px]" aria-hidden="true" />Guardar</button>
+			</div>
+		</form>
+	</dialog>
+
+	<dialog id="alta-cupon" data-abrir={altaFallida === 'cupon' ? '' : undefined} class="m-auto w-[calc(100%-2rem)] max-w-lg rounded-[22px] p-0 backdrop:bg-gray-900/50" aria-labelledby="alta-cupon-titulo">
+		<form method="post" class="flex flex-col gap-4 p-5 sm:p-6">
+			<input type="hidden" name="de" value="cupon" />
+			<div class="flex items-center justify-between gap-3">
+				<h2 id="alta-cupon-titulo" class="text-lg font-bold">Nuevo cupón</h2>
+				<button type="button" data-cerrar class="btn-icono" title="Cerrar" aria-label="Cerrar"><X class="size-5" aria-hidden="true" /></button>
+			</div>
+			<Campo etiqueta="Código" nombre="codigo" required maxlength="30" placeholder="HOLA10" class="[&_input]:uppercase" />
+			<div class="grid grid-cols-2 gap-4">
+				<Campo etiqueta="Tipo" nombre="tipo" tipo="select" data-tipo-cupon>
+					<option value="porcentaje">% de descuento</option>
+					<option value="monto">Monto fijo en $</option>
+					<option value="envio_gratis">Envío gratis</option>
+				</Campo>
+				<Campo etiqueta="Valor" nombre="valor" prefijo="%" inputmode="decimal" placeholder="10" class="[&:has(input:disabled)]:invisible" />
+			</div>
+			<Campo etiqueta="Compra mínima" nombre="minimo" prefijo="$" inputmode="decimal" placeholder="Sin mínimo" />
+			<div class="grid grid-cols-2 gap-4">
+				<Campo etiqueta="Usos máximos" nombre="usosMaximos" inputmode="numeric" placeholder="Sin tope" />
+				<Campo etiqueta="Vence" nombre="venceEn" tipo="datetime-local" />
+			</div>
+			<button class="btn btn-primario"><Plus class="size-[18px]" aria-hidden="true" />Crear cupón</button>
+		</form>
+	</dialog>
+
+	<dialog id="editar-cupon" class="m-auto w-[calc(100%-2rem)] max-w-md rounded-[22px] p-0 backdrop:bg-gray-900/50" aria-labelledby="editar-cupon-titulo">
+		<form method="post" class="flex flex-col gap-4 p-5 sm:p-6">
+			<input type="hidden" name="de" value="cupon" />
+			<div class="flex items-center justify-between gap-3">
+				<h2 id="editar-cupon-titulo" class="text-lg font-bold">Editar cupón <span data-texto="codigo"></span></h2>
+				<button type="button" data-cerrar class="btn-icono" title="Cerrar" aria-label="Cerrar"><X class="size-5" aria-hidden="true" /></button>
+			</div>
+			<input type="hidden" name="id" />
+			<Campo etiqueta="Compra mínima" nombre="minimo" prefijo="$" inputmode="decimal" />
+			<Campo etiqueta="Usos máximos" nombre="usosMaximos" inputmode="numeric" placeholder="Sin tope" />
+			<Campo etiqueta="Vence" nombre="venceEn" tipo="datetime-local" />
+			<div class="flex items-center justify-between gap-3">
+				<Interruptor etiqueta="Activo" nombre="activo" />
+				<button class="btn btn-primario"><Save class="size-[18px]" aria-hidden="true" />Guardar</button>
 			</div>
 		</form>
 	</dialog>
@@ -133,7 +223,11 @@ const titulo = (p: any) => (p.tipo === 'liquidacion' ? `${p.porcentaje}% de desc
 
 <script src="../../scripts/alta.ts"></script>
 <script src="../../scripts/rango-fechas.ts"></script>
+<script src="../../scripts/ventas-online.ts"></script>
 <script>
+	// El interruptor de cada promoción se guarda al tocarlo.
+	for (const i of document.querySelectorAll<HTMLInputElement>('[data-enviar]')) i.addEventListener('change', () => i.form!.submit());
+	document.querySelector('[data-abre]')?.addEventListener('click', (e) => (e.preventDefault(), document.querySelector<HTMLElement>('[data-editar="editar-transferencia"]')!.click()));
 	// El porcentaje solo se pide en la liquidación.
 	const tipo = document.querySelector<HTMLSelectElement>('[data-tipo-promocion]')!;
 	const porcentaje = document.querySelector<HTMLInputElement>('#alta-promocion input[name=porcentaje]')!;
@@ -152,4 +246,15 @@ const titulo = (p: any) => (p.tipo === 'liquidacion' ? `${p.porcentaje}% de desc
 		campo.disabled = tipoEdicion.value !== 'liquidacion';
 	};
 	tipoEdicion.addEventListener('change', mostrar);
+
+	// El valor lleva % o $ según el tipo; en envío gratis no se pide.
+	const tipoCupon = document.querySelector<HTMLSelectElement>('[data-tipo-cupon]')!;
+	const valorCupon = document.querySelector<HTMLInputElement>('#alta-cupon input[name=valor]')!;
+	const cambiarCupon = () => {
+		valorCupon.parentElement!.querySelector('[data-prefijo]')!.textContent = tipoCupon.value === 'monto' ? '$' : '%';
+		valorCupon.disabled = tipoCupon.value === 'envio_gratis';
+		if (valorCupon.disabled) valorCupon.value = '';
+	};
+	tipoCupon.addEventListener('change', cambiarCupon);
+	cambiarCupon();
 </script>

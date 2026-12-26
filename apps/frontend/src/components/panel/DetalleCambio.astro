@@ -1,0 +1,65 @@
+---
+// Lo que pidió una clienta después de comprar: cambiar una prenda, devolverla o arrepentirse de la compra.
+import { ArrowLeft, ArrowRight, Check, ImageOff, MessageCircle, X } from '@lucide/astro';
+import { telefonoWhatsapp } from '../../../../backend/src/compartido';
+import { PEDIDOS_DE_CAMBIO, enCampo, foto } from '../../lib/panel';
+import Campo from './Campo.astro';
+
+const { solicitud: s, volver } = Astro.props as { solicitud: any; volver: string };
+const esCambio = s.tipo === 'cambio';
+const abierta = s.estado === 'abierta';
+const telefono = telefonoWhatsapp(s.telefono);
+const nombre = (x: any) => [x.talle, x.color].filter(Boolean).join(' · ') || 'Única';
+// Si solo cambia el talle, alcanza con el talle; con más de un color, también se dice el color.
+const corto = (i: any, x: any) => (i.opciones.every((o: any) => o.color === i.color) && x.talle) || nombre(x);
+const sinStock = esCambio && s.items.some((i: any) => !i.opciones.some((o: any) => o.stock >= i.cantidad));
+const grande = 'flex min-h-16 cursor-pointer items-center justify-center gap-3 rounded-[18px] px-4 text-lg font-extrabold disabled:cursor-not-allowed disabled:opacity-50 lg:text-xl';
+---
+<div class="flex flex-wrap items-center gap-2 max-lg:px-4 max-lg:pt-3">
+	<a href={volver} aria-label="Volver a Ventas" class="mr-1.5 flex size-11 flex-none items-center justify-center rounded-xl bg-gray-100 lg:hidden"><ArrowLeft class="size-[21px]" aria-hidden="true" /></a>
+	<span class="flex min-w-0 flex-1 flex-col gap-[3px]"><h2 class="text-[26px] leading-[1.2] font-bold max-lg:text-xl">{PEDIDOS_DE_CAMBIO[s.tipo]}</h2><a href={`/admin/pedidos/${s.pedido_id}`} class="text-sm leading-[1.2] font-medium text-gray-500 hover:underline">{s.nombre} · {s.numero}</a></span>
+	{telefono && <a href={`https://wa.me/${telefono}?text=${encodeURIComponent(`¡Hola ${s.nombre.trim().split(/\s+/)[0]}! Te escribo por tu pedido ${s.numero}. `)}`} target="_blank" rel="noopener" class="btn bg-success-500 hover:bg-success-600 text-white"><MessageCircle class="size-[18px]" aria-hidden="true" />WhatsApp</a>}
+</div>
+<form method="post" class="flex flex-col gap-[22px] max-lg:px-4">
+	<input type="hidden" name="solicitud" value={s.id} />
+	{s.items.map((i: any) => (
+		<div class="flex items-center gap-4 rounded-[22px] bg-gray-100 p-4 lg:gap-6 lg:p-6">
+			{i.foto ? <img src={foto(i.foto, 'mediano')} alt="" class="foto-prenda h-[126px] w-[100px] rounded-[18px] lg:h-[190px] lg:w-[150px]" /> : <span class="foto-prenda flex h-[126px] w-[100px] items-center justify-center rounded-[18px] bg-[#e6e2da] text-gray-500 lg:h-[190px] lg:w-[150px]"><ImageOff class="size-6" aria-hidden="true" /></span>}
+			<div class="flex min-w-0 flex-1 flex-col gap-4">
+				<span class="text-xl leading-[1.2] font-bold">{i.nombre}{i.cantidad > 1 && ` · ${i.cantidad}u`}</span>
+				<div class="flex flex-wrap items-center gap-4">
+					<div class="flex flex-col gap-1"><span class="text-sm leading-[1.2] font-semibold text-gray-500">Tiene</span><span class="text-[28px] leading-[1.2] font-extrabold tracking-[-0.02em] lg:text-[44px]">{corto(i, i)}</span></div>
+					{esCambio && abierta && (
+						<Fragment>
+							<ArrowRight class="size-[26px] flex-none text-gray-500" aria-hidden="true" />
+							<label class="flex flex-col gap-1"><span class="text-sm leading-[1.2] font-semibold text-gray-500">Quiere</span>
+								<select name={`item-${i.pedidoItemId}`} required data-quiere class="cursor-pointer rounded-xl border-[1.5px] border-gray-400 bg-white focus:border-gray-900 focus:ring-gray-900/10 py-1 pr-10 pl-3 text-[28px] leading-[1.2] font-extrabold tracking-[-0.02em] lg:text-[36px]">
+									<option value="">¿Cuál?</option>
+									{i.opciones.map((o: any) => <option value={o.id} disabled={o.stock < i.cantidad} data-stock={o.stock}>{corto(i, o)}</option>)}
+								</select>
+							</label>
+						</Fragment>
+					)}
+				</div>
+				{esCambio && abierta && <span data-hay class="chip bg-success-50 text-success-600 w-fit" hidden></span>}
+			</div>
+		</div>
+	))}
+	{s.motivo && <p class="text-[17px] leading-normal">«{s.motivo}»</p>}
+	{abierta ? (
+		<Fragment>
+			{!esCambio && <div class="max-w-xs"><Campo etiqueta="Plata a devolver" nombre="reembolso" prefijo="$" inputmode="decimal" valor={enCampo(s.items.reduce((n: number, i: any) => n + i.precioCentavos * i.cantidad, 0))} /></div>}
+			<div class="flex gap-3 max-sm:flex-col">
+				<button name="accion" value={esCambio ? 'cambio' : 'aprobada'} disabled={sinStock} class:list={[grande, 'bg-brand-500 hover:bg-brand-600 flex-1 text-white']}><Check class="size-6 flex-none" aria-hidden="true" />{esCambio ? 'Aprobar el cambio' : 'Aprobar la devolución'}</button>
+				<button name="accion" value="rechazada" formnovalidate class:list={[grande, 'bg-gray-100 hover:bg-[#ebe8e2] sm:w-[190px]']}><X class="size-6 flex-none" aria-hidden="true" />Rechazar</button>
+			</div>
+			<span class="text-sm text-gray-500" data-que-pasa>{sinStock ? 'No queda stock para cambiarla.' : esCambio ? 'Al aprobarlo, vuelve al stock la que tiene y se reserva la nueva.' : 'La plata y el stock se devuelven desde la venta: «Más acciones», «Registrar reembolso».'}</span>
+		</Fragment>
+	) : (
+		<div class="flex flex-wrap items-center gap-3">
+			<span class="chip bg-[#f0eeea]">{({ aprobada: 'Aprobado', rechazada: 'Rechazado', resuelta: 'Terminado' } as Record<string, string>)[s.estado]}</span>
+			{s.estado === 'aprobada' && <button name="accion" value="resuelta" class="btn btn-secundario"><Check class="size-[18px]" aria-hidden="true" />Ya está terminado</button>}
+			{s.estado === 'rechazada' && <button name="accion" value="abierta" class="btn btn-secundario">Volver a abrirlo</button>}
+		</div>
+	)}
+</form>

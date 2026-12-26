@@ -1,6 +1,7 @@
 import type { Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { type AppEnv, COOKIE_SESION, conectar } from '../config';
+import { CARRITO_VISIBLE } from '../services/carritos.service';
 import { cerrarSesion, iniciarSesion } from '../services/auth.service';
 import { Credenciales } from '../validations/auth.validation';
 
@@ -27,6 +28,11 @@ export async function logout(c: Context<AppEnv>) {
 
 // Quién está usando el panel. El frontend lo consulta en cada página para verificar la sesión.
 export async function yo(c: Context<AppEnv>) {
-  const admin = await c.env.DB.prepare('SELECT nombre, email FROM admin WHERE id = ?').bind(c.var.adminId).first();
-  return c.json(admin);
+  // Los números del menú (solo para el administrador): ventas online que esperan algo y carritos sin contactar.
+  const pendientes =
+    c.var.rol === 'administrador'
+      ? `, (SELECT count(*) FROM pedido WHERE estado IN ('pendiente_pago', 'pagado', 'en_preparacion', 'a_revisar')) + (SELECT count(*) FROM solicitud_postventa WHERE estado = 'abierta') AS ventas_pendientes,
+          (SELECT count(*) FROM carrito_abandonado WHERE estado = 'sin_contactar' AND ${CARRITO_VISIBLE}) AS carritos_pendientes`
+      : '';
+  return c.json(await c.env.DB.prepare(`SELECT nombre, email, rol${pendientes} FROM admin WHERE id = ?`).bind(c.var.adminId).first());
 }

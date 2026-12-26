@@ -12,10 +12,10 @@ const padre = alias(categoria, 'padre');
 const categoriaVisible = and(eq(categoria.activa, 1), or(isNull(padre.id), eq(padre.activa, 1)));
 // Un producto está a la vista si está publicado y su categoría se ve. Toda consulta pública lo usa, con
 // `innerJoin(categoria)` y `leftJoin(padre)`: así ocultar una categoría saca sus productos de todos lados.
-const productoVisible = and(eq(producto.estado, 'publicado'), categoriaVisible);
+const productoVisible = and(eq(producto.estado, 'publicado'), eq(producto.enTienda, 1), categoriaVisible);
 // Lo mismo para consultas en SQL crudo (carrito y pedido): un producto de una categoría oculta no se puede comprar. `p` = alias de `producto`.
 export const productoVisibleSql = (p = 'p') =>
-  `${p}.estado = 'publicado' AND EXISTS (SELECT 1 FROM categoria c0 LEFT JOIN categoria c1 ON c1.id = c0.padre_id WHERE c0.id = ${p}.categoria_id AND c0.activa = 1 AND (c1.id IS NULL OR c1.activa = 1))`;
+  `${p}.estado = 'publicado' AND ${p}.en_tienda = 1 AND EXISTS (SELECT 1 FROM categoria c0 LEFT JOIN categoria c1 ON c1.id = c0.padre_id WHERE c0.id = ${p}.categoria_id AND c0.activa = 1 AND (c1.id IS NULL OR c1.activa = 1))`;
 
 // Búsqueda por nombre: "%", "_" y "\" se buscan como texto, no como comodines ("50%" no trae "500").
 export const nombreContiene = (q: string) => sql`${producto.nombre} LIKE ${`%${q.replace(/[\\%_]/g, '\\$&')}%`} ESCAPE '\\'`;
@@ -91,7 +91,7 @@ export async function listarFiltros(db: Db, alcance: Alcance = {}): Promise<Filt
         seoTitulo: coleccion.seoTitulo,
         seoDescripcion: coleccion.seoDescripcion,
         // Foto de la colección para el menú: la primera foto de su primer producto publicado.
-        imagen: sql<string | null>`(SELECT i.clave FROM producto_coleccion pc JOIN producto p ON p.id = pc.producto_id AND p.estado = 'publicado' JOIN imagen i ON i.producto_id = p.id WHERE pc.coleccion_id = coleccion.id ORDER BY i.orden, i.id LIMIT 1)`,
+        imagen: sql<string | null>`(SELECT i.clave FROM producto_coleccion pc JOIN producto p ON p.id = pc.producto_id AND p.estado = 'publicado' AND p.en_tienda = 1 JOIN imagen i ON i.producto_id = p.id WHERE pc.coleccion_id = coleccion.id ORDER BY i.orden, i.id LIMIT 1)`,
       })
       .from(coleccion)
       .where(eq(coleccion.activa, 1)),
@@ -100,7 +100,7 @@ export async function listarFiltros(db: Db, alcance: Alcance = {}): Promise<Filt
     db
       .select({ min: sql<number | null>`min(${precioFinal})`, max: sql<number | null>`max(${precioFinal})` })
       .from(producto)
-      .where(and(eq(producto.estado, 'publicado'), inArray(producto.id, enAlcance))),
+      .where(and(eq(producto.estado, 'publicado'), eq(producto.enTienda, 1), inArray(producto.id, enAlcance))),
   ]);
   return { categorias: arbolDeCategorias(categorias), colecciones, talles, colores, precio: { min: precios?.min ?? 0, max: precios?.max ?? 0 } };
 }
@@ -163,7 +163,7 @@ export async function listarProductos(db: Db, f: FiltroCatalogo): Promise<Listad
       .innerJoin(categoria, eq(categoria.id, producto.categoriaId))
       .leftJoin(padre, eq(padre.id, categoria.padreId))
       .where(filtros)
-      .orderBy(orden, desc(producto.id))
+      .orderBy(desc(tarjeta.disponible), orden, desc(producto.id))
       .limit(limite)
       .offset((pagina - 1) * limite),
     db
@@ -232,7 +232,7 @@ export async function obtenerProducto(db: Db, slug: string): Promise<FichaDeProd
       .select(tarjeta)
       .from(producto)
       .innerJoin(categoria, eq(categoria.id, producto.categoriaId))
-      .where(and(eq(producto.estado, 'publicado'), eq(producto.categoriaId, fila.categoriaId), ne(producto.id, fila.id)))
+      .where(and(eq(producto.estado, 'publicado'), eq(producto.enTienda, 1), eq(producto.categoriaId, fila.categoriaId), ne(producto.id, fila.id)))
       .orderBy(desc(producto.creadoEn))
       .limit(4),
   ]);

@@ -8,8 +8,9 @@ for (const caja of document.querySelectorAll<HTMLElement>('[data-vista]')) {
     for (const b of botones) b.setAttribute('aria-pressed', String(b.dataset.vistaBoton === vista));
     for (const p of paneles) p.hidden = p.dataset.vistaPanel !== vista;
   };
-  let guardada = 'lista';
-  try { guardada = localStorage.getItem(clave) === 'grilla' ? 'grilla' : 'lista'; } catch {}
+  // En el celular se empieza por la cuadrícula: la foto grande se reconoce más rápido.
+  let guardada = innerWidth < 768 ? 'grilla' : 'lista';
+  try { guardada = localStorage.getItem(clave) ?? guardada; } catch {}
   aplicar(guardada);
   for (const b of botones) b.addEventListener('click', () => {
     aplicar(b.dataset.vistaBoton!);

@@ -1,0 +1,50 @@
+---
+// «Hoy | Ayer | 7d | 1m | 1a | Todo» y un selector de fechas. Todo viaja en la dirección; `conservar` son los demás
+// parámetros que no se pierden al cambiar de período (la búsqueda, por ejemplo).
+import { Calendar, ChevronDown } from '@lucide/astro';
+import { PERIODOS, diaIso, verDia, type Periodo } from '../../lib/periodo';
+
+interface Props { periodo: Periodo; desde: string; hasta: string; conservar?: Record<string, string>; alDerecha?: boolean }
+const { periodo, desde, hasta, conservar = {}, alDerecha = false } = Astro.props;
+const otros = Object.entries(conservar).filter(([, v]) => v);
+const link = (p: string) => `?${new URLSearchParams([...otros, ['periodo', p]])}`;
+const texto = !desde ? 'Elegir fechas' : desde === hasta ? verDia(desde) : `${verDia(desde)} al ${verDia(hasta)}`;
+---
+
+<div class:list={['flex flex-wrap items-center gap-3', alDerecha && 'lg:justify-between']}>
+	<nav aria-label="Período" class="segmentos">
+		{PERIODOS.map(([p, nombre]) => <a href={link(p)} aria-current={p === periodo ? 'true' : undefined}>{nombre}</a>)}
+	</nav>
+	<form method="get" data-periodo data-hoy={diaIso(Date.now())} class="relative">
+		{otros.map(([n, v]) => <input type="hidden" name={n} value={v} />)}
+		<input type="hidden" name="desde" value={desde} />
+		<input type="hidden" name="hasta" value={hasta} />
+		<button type="button" aria-label={`Elegir fechas: ${texto}`} class="flex min-h-[46px] cursor-pointer items-center gap-2.5 rounded-[14px] bg-gray-100 px-4 text-[15px] font-semibold whitespace-nowrap hover:bg-[#ebe8e2]">
+			<Calendar class="size-[19px]" aria-hidden="true" />{texto}<ChevronDown class="size-[17px] text-gray-500" aria-hidden="true" />
+		</button>
+	</form>
+</div>
+
+<script>
+	import flatpickr from 'flatpickr';
+	import { Spanish } from 'flatpickr/dist/l10n/es.js';
+	import 'flatpickr/dist/flatpickr.min.css';
+
+	for (const f of document.querySelectorAll<HTMLFormElement>('form[data-periodo]')) {
+		const [desde, hasta] = ['desde', 'hasta'].map((n) => f.elements.namedItem(n) as HTMLInputElement);
+		const boton = f.querySelector('button')!;
+		// En un <span> aparte: flatpickr escribe la fecha en su elemento, y el botón ya la muestra.
+		const ancla = document.createElement('input');
+		ancla.hidden = true;
+		f.append(ancla);
+		const calendario = flatpickr(ancla, {
+			mode: 'range', locale: Spanish, defaultDate: [desde.value, hasta.value].filter(Boolean), maxDate: f.dataset.hoy, disableMobile: true, positionElement: boton,
+			onChange(fechas) {
+				if (fechas.length < 2) return;
+				[desde.value, hasta.value] = fechas.map((d) => flatpickr.formatDate(d, 'Y-m-d'));
+				f.submit();
+			},
+		});
+		boton.addEventListener('click', () => calendario.toggle());
+	}
+</script>

@@ -18,7 +18,7 @@ interface Props {
 const { producto: p, tienda, prioridad = false, sizes = '(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw', detalle = false, transferenciaEscritorio = false } = Astro.props;
 const cobrado = precioFinal(p);
 const agotado = !p.disponible;
-const etiquetas = etiquetasDe(p, tienda.ultimasUnidadesUmbral);
+const etiquetas = agotado ? ['Sin stock'] : etiquetasDe(p, tienda.ultimasUnidadesUmbral);
 const transferencia = agotado || !(detalle || transferenciaEscritorio) ? null : conTransferencia(cobrado, tienda.descuentoTransferenciaPorcentaje);
 const colores = detalle ? (p.colores ?? '').split(',').filter(Boolean) : [];
 ---

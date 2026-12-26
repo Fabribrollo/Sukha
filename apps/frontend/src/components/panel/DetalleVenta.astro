@@ -1,0 +1,185 @@
+---
+// Una venta online: en qué paso está, qué hay que juntar, a quién y adónde va, y un botón grande con lo que sigue.
+// Lo que se usa poco está en «Más acciones» y en «Más datos». `volver` es la lista de la que se vino (en el celular ocupa toda la pantalla).
+import { ArrowLeft, Ban, Check, ChevronDown, CircleAlert, Clock, Copy, Ellipsis, House, ImageOff, Landmark, MapPin, MessageCircle, MessageSquareText, PackageOpen, Printer, Store, Truck, Undo2, UserRound, X } from '@lucide/astro';
+import { sinEmail, telefonoWhatsapp, textosWhatsapp } from '../../../../backend/src/compartido';
+import { ACCIONES, CANALES, ESTADOS, PAGOS, SIGUIENTES, TRANSPORTES, dia, foto, hora, pesos } from '../../lib/panel';
+import Campo from './Campo.astro';
+import Interruptor from './Interruptor.astro';
+import LinkDePago from './LinkDePago.astro';
+
+const { venta: p, config, volver } = Astro.props as { venta: any; config: any; volver: string };
+const conRetiro = p.metodo_entrega === 'retiro';
+const TITULOS: Record<string, string> = {
+  pendiente_pago: 'Espera el pago', pagado: conRetiro ? 'Preparar para retirar' : 'Preparar y enviar', a_revisar: 'Revisar el pago', enviado: 'En camino',
+  listo_para_retirar: 'Lista para retirar', entregado: 'Entregada', cancelado: 'Cancelada', reembolsado: 'Reembolsada',
+};
+TITULOS.en_preparacion = TITULOS.pagado;
+const paso = ({ pendiente_pago: 0, pagado: 1, en_preparacion: 1, enviado: 2, listo_para_retirar: 2, entregado: 4 } as Record<string, number>)[p.estado];
+const pasos = [[paso === 0 ? 'Pago' : 'Pagada', Landmark], ['Preparar', PackageOpen], conRetiro ? ['Retirar', Store] : ['Enviar', Truck], ['Entregada', House]] as const;
+// En el celular la cabecera lleva el color del estado.
+const tono = p.estado === 'pendiente_pago' ? 'max-lg:bg-[#ffdb99] max-lg:text-[#6b4200]' : ['a_revisar', 'cancelado'].includes(p.estado) ? 'max-lg:bg-error-50 max-lg:text-error-600' : 'max-lg:bg-gray-100';
+
+// Lo que sigue: un solo botón grande. Para enviarla se pide el número de seguimiento.
+const sigue = ({
+  pendiente_pago: ['pagado', 'Ya me pagó', Check], a_revisar: ['pagado', 'El pago está bien', Check],
+  pagado: conRetiro ? ['listo_para_retirar', 'Ya está lista para retirar', Store] : ['enviado', 'Ya está lista, cargar el seguimiento', Truck],
+  enviado: ['entregado', 'Ya la recibió', Check], listo_para_retirar: ['entregado', 'Ya la retiró', Check],
+} as Record<string, [string, string, any]>)[p.estado === 'en_preparacion' ? 'pagado' : p.estado];
+// Que el pago entró le manda un email a la clienta: se pregunta antes.
+const pregunta = sigue?.[0] === 'pagado' ? `¿Confirmar que entraron ${pesos(p.total_centavos)} de ${p.nombre}?` : undefined;
+const posibles = (SIGUIENTES[p.estado] ?? []).filter((e) => e !== sigue?.[0] && !(e === 'enviado' && conRetiro) && !(e === 'listo_para_retirar' && !conRetiro));
+const iconos: Record<string, any> = { pagado: Check, en_preparacion: PackageOpen, cancelado: Ban, reembolsado: Undo2, a_revisar: CircleAlert };
+const pagoMp = p.pagos.some((x: any) => x.proveedor === 'mercadopago' && x.estado === 'aprobado');
+
+const unidades = p.items.reduce((n: number, i: any) => n + i.cantidad, 0);
+const juntar = ['pagado', 'en_preparacion'].includes(p.estado);
+const totales: [string, string][] = [
+  ['Prendas', pesos(p.subtotal_centavos)],
+  ...p.descuentos.map((d: any) => [d.descripcion, `− ${pesos(d.monto_centavos)}`]),
+  ...(conRetiro ? [] : [['Envío', p.envio_centavos ? pesos(p.envio_centavos) : 'Gratis']]),
+] as [string, string][];
+
+const calle = p.metodo_entrega === 'domicilio' ? `${p.calle} ${p.altura}${p.piso_depto ? `, ${p.piso_depto}` : ''}` : p.metodo_entrega === 'sucursal' ? `Sucursal ${p.sucursal_correo}` : 'Retira en el local';
+const zona = conRetiro ? 'En persona' : [p.localidad ?? p.provincia, `CP ${p.codigo_postal}`].filter(Boolean).join(', ');
+// Para pegar en la etiqueta del correo.
+const direccion = [p.nombre, calle, `${[p.localidad, p.provincia].filter(Boolean).join(', ')} (CP ${p.codigo_postal})`, p.metodo_entrega === 'sucursal' && p.dni && `DNI ${p.dni}`, `Tel. ${p.telefono}`, p.indicaciones].filter(Boolean).join('\n');
+
+const telefono = telefonoWhatsapp(p.telefono);
+const textos = textosWhatsapp({
+  tienda: config.titulo_tienda, nombre: p.nombre, numero: p.numero, estado: p.estado, linkSeguimiento: `${Astro.url.origin}/pedido/${p.token_seguimiento}`,
+  numeroSeguimiento: p.numero_seguimiento, transporte: p.transporte ? (TRANSPORTES[p.transporte] ?? p.transporte) : null, retiro: { direccion: config.retiro_direccion, horario: config.retiro_horario },
+});
+const dialogo = 'm-auto w-[calc(100%-2rem)] max-w-md rounded-[22px] p-0 backdrop:bg-gray-900/50';
+---
+<div class={`flex flex-col gap-3.5 max-lg:rounded-b-[28px] max-lg:px-4 max-lg:pt-3 max-lg:pb-[18px] lg:gap-[22px] ${tono}`}>
+	<div class="flex items-center gap-2 max-lg:flex-wrap max-lg:justify-between">
+		<a href={volver} aria-label="Volver a Ventas" class="flex size-11 flex-none items-center justify-center rounded-[14px] bg-white/70 lg:hidden"><ArrowLeft class="size-[22px]" aria-hidden="true" /></a>
+		<div class="max-lg:contents lg:flex-1">
+			<span class="text-sm leading-[1.2] font-semibold lg:text-gray-500">{p.numero}{CANALES[p.canal] && ` · ${CANALES[p.canal]}`}</span>
+			<h2 class="mt-0.5 text-[30px] leading-[1.1] font-extrabold tracking-[-0.02em] max-lg:order-last max-lg:w-full max-lg:text-gray-900 lg:leading-[1.3]">{TITULOS[p.estado]}</h2>
+		</div>
+		<a href={`/admin/pedidos/${p.id}/remito`} target="_blank" class="btn btn-secundario max-lg:hidden"><Printer class="size-[18px]" aria-hidden="true" />Remito</a>
+		<details data-menu>
+			<summary aria-label="Más acciones" title="Más acciones" class="flex size-11 cursor-pointer items-center justify-center rounded-[14px] bg-white/70 text-gray-900 lg:size-10 lg:rounded-xl lg:bg-gray-100 lg:hover:bg-[#ebe8e2]"><Ellipsis class="size-5" aria-hidden="true" /></summary>
+			<div class="text-gray-900">
+				<a href={`/admin/pedidos/${p.id}/remito`} target="_blank" class="menu-accion lg:hidden"><Printer class="size-[18px]" aria-hidden="true" />Remito</a>
+				{posibles.map((e) => {
+					const Icono = iconos[e] ?? Truck;
+					return <button type="button" data-alta={`pasar-${e}`} class:list={['menu-accion', ['cancelado', 'reembolsado'].includes(e) && 'text-error-600']}><Icono class="size-[18px]" aria-hidden="true" />{ACCIONES[e]}</button>;
+				})}
+				<button type="button" data-copiar={`${Astro.url.origin}/pedido/${p.token_seguimiento}`} class="menu-accion"><Copy class="size-[18px]" aria-hidden="true" /><span>Copiar el link del pedido</span></button>
+			</div>
+		</details>
+	</div>
+	{p.estado === 'pendiente_pago' && <span class="flex items-center gap-1.5 text-[15px] font-semibold lg:-mt-3 lg:text-warning-600"><Clock class="size-[18px]" aria-hidden="true" />Reservado hasta el {dia(p.reserva_vence_en)} {hora(p.reserva_vence_en)}</span>}
+	{paso !== undefined && (
+		<ol class="flex lg:gap-3 lg:rounded-[18px] lg:bg-gray-100 lg:px-5 lg:py-4">
+			{pasos.map(([nombre, Icono], i) => {
+				const hecho = i < paso, actual = i === paso;
+				return (
+					<li aria-current={actual ? 'step' : undefined} class:list={['flex flex-1 items-center gap-1.5 max-lg:flex-col lg:gap-2.5', !hecho && !actual && 'lg:text-gray-500']}>
+						<span class:list={['flex size-10 items-center justify-center rounded-full', hecho ? 'bg-success-50 text-success-600' : actual ? 'text-white lg:bg-brand-500 ' + (p.estado === 'pendiente_pago' ? 'max-lg:bg-[#6b4200]' : 'max-lg:bg-gray-900') : 'bg-white/70 lg:bg-[#e7e4dd] lg:text-gray-500']}>
+							{hecho ? <Check class="size-5" aria-hidden="true" /> : <Icono class="size-5" aria-hidden="true" />}
+						</span>
+						<span class:list={['text-[13px] leading-[1.2] lg:text-[15px]', actual ? 'font-extrabold max-lg:font-bold' : 'font-medium']}>{nombre}</span>
+					</li>
+				);
+			})}
+		</ol>
+	)}
+</div>
+
+<div class="flex flex-col gap-3 max-lg:px-4 lg:gap-[22px]">
+	{p.numero_seguimiento && !conRetiro && <p class="flex items-center gap-2 text-base font-semibold"><Truck class="size-5 text-gray-500" aria-hidden="true" />{[TRANSPORTES[p.transporte] ?? p.transporte, p.numero_seguimiento].filter(Boolean).join(' · ')}</p>}
+	{[p.nota_clienta, p.indicaciones].filter(Boolean).map((t: string) => <p class="bg-warning-50 text-warning-600 flex gap-2.5 rounded-2xl px-4 py-3 font-semibold"><MessageSquareText class="size-5 flex-none" aria-hidden="true" />{t}</p>)}
+
+	<h3 class="flex min-h-9 items-center text-lg font-bold max-lg:hidden">{unidades} {unidades === 1 ? 'prenda' : 'prendas'}{juntar && ' para juntar'}</h3>
+	<ul class="grid gap-3 lg:grid-cols-3 lg:gap-4" data-juntar={juntar ? p.id : undefined}>
+		{p.items.map((i: any) => (
+			<li>
+				<label class="relative flex gap-4 max-lg:items-center lg:flex-col lg:gap-2">
+					<span class="relative flex-none">
+						{i.foto ? <img src={foto(i.foto, 'mediano')} alt="" class="foto-prenda h-[126px] w-[100px] rounded-2xl lg:h-[190px] lg:w-full lg:rounded-[18px]" /> : <span class="foto-prenda flex h-[126px] w-[100px] items-center justify-center rounded-2xl text-gray-500 lg:h-[190px] lg:w-full lg:rounded-[18px]"><ImageOff class="size-6" aria-hidden="true" /></span>}
+						{juntar && <input type="checkbox" value={i.id} aria-label={`Ya la junté: ${i.nombre_producto}`} class="text-success-500 absolute top-2 right-2 size-7 cursor-pointer rounded-[3px] border-gray-500 bg-white checked:bg-current focus:ring-success-500 lg:top-3 lg:right-3" />}
+					</span>
+					<span class="flex min-w-0 flex-col gap-2 lg:gap-[3px]">
+						<span class="text-[19px] leading-[1.2] font-bold lg:text-base">{i.nombre_producto}</span>
+						<span class="text-sm leading-[1.2] font-medium text-gray-500 max-lg:hidden">{[i.cantidad > 1 && `${i.cantidad}u`, i.talle, i.color].filter(Boolean).join(' · ')}</span>
+						<span class="flex flex-wrap gap-1.5 lg:hidden">{[i.talle, i.color, `× ${i.cantidad}`].filter(Boolean).map((x) => <span class="flex min-h-7 items-center rounded-[10px] bg-[#f0eeea] px-2.5 text-sm font-bold">{x}</span>)}</span>
+						<span class="text-base leading-[1.2] font-semibold lg:hidden">{pesos(i.precio_unitario_centavos * i.cantidad)}</span>
+					</span>
+				</label>
+			</li>
+		))}
+	</ul>
+
+	<div class="flex flex-col gap-1.5 rounded-[18px] bg-gray-100 px-4 py-3.5 lg:hidden">
+		{totales.map(([n, v]) => <span class="flex justify-between gap-3 text-sm text-gray-500"><span>{n}</span><span class="whitespace-nowrap">{v}</span></span>)}
+		<span class="flex items-baseline justify-between"><span class="text-base font-bold">Total</span><span class="text-[28px] leading-[1.2] font-extrabold tracking-[-0.02em]">{pesos(p.total_centavos)}</span></span>
+	</div>
+
+	<div class="grid lg:grid-cols-2 lg:gap-x-8">
+		<div class="flex min-h-[52px] items-center gap-3 max-lg:border-b max-lg:border-gray-300 max-lg:py-3">
+			<UserRound class="size-5 flex-none text-gray-500" aria-hidden="true" />
+			<span class="flex min-w-0 flex-1 flex-col gap-[3px]"><span class="text-base leading-[1.2] font-bold">{p.nombre}</span><span class="text-sm leading-[1.2] font-medium text-gray-500">{p.telefono}</span></span>
+			{telefono && <a href={`https://wa.me/${telefono}?text=${encodeURIComponent(textos.estado ?? textos.generico)}`} target="_blank" rel="noopener" class="btn bg-success-500 hover:bg-success-600 text-white"><MessageCircle class="size-[18px]" aria-hidden="true" />WhatsApp</a>}
+		</div>
+		<div class="flex min-h-[52px] items-center gap-3 max-lg:border-b max-lg:border-gray-300 max-lg:py-3">
+			{conRetiro ? <Store class="size-5 flex-none text-gray-500" aria-hidden="true" /> : <MapPin class="size-5 flex-none text-gray-500" aria-hidden="true" />}
+			<span class="flex min-w-0 flex-1 flex-col gap-[3px]"><span class="text-base leading-[1.2] font-bold">{calle}</span><span class="text-sm leading-[1.2] font-medium text-gray-500">{zona}</span></span>
+			{!conRetiro && <button type="button" data-copiar={direccion} class="btn btn-secundario"><Copy class="size-[18px]" aria-hidden="true" /><span>Copiar</span></button>}
+		</div>
+	</div>
+
+	{p.estado === 'pendiente_pago' && <LinkDePago pedido={p} tienda={config.titulo_tienda} />}
+
+	<details class="group">
+		<summary class="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1.5 font-semibold text-gray-500 hover:text-gray-900 [&::-webkit-details-marker]:hidden">Más datos<ChevronDown class="size-[18px] transition group-open:rotate-180" aria-hidden="true" /></summary>
+		<div class="grid gap-x-8 gap-y-5 pt-2 lg:grid-cols-2">
+			<dl class="flex flex-col gap-2 text-[15px] font-medium [&_dt]:text-gray-500 [&>div]:flex [&>div]:justify-between [&>div]:gap-3">
+				{totales.map(([n, v]) => <div class="max-lg:hidden!"><dt>{n}</dt><dd>{v}</dd></div>)}
+				<div><dt>Email</dt><dd class="truncate">{p.email && !sinEmail(p.email) ? <a href={`mailto:${p.email}`} class="hover:underline">{p.email}</a> : 'No dejó'}</dd></div>
+				{p.dni && <div><dt>DNI</dt><dd>{p.dni}{p.cuit && ` · CUIT ${p.cuit}`}</dd></div>}
+				{p.pagos.map((g: any) => <div><dt>Pago {g.estado}</dt><dd class="text-right">{pesos(g.monto_centavos)}{g.id_externo && ` · Nº ${g.id_externo}`}</dd></div>)}
+				<div class="flex-col gap-1.5! border-t border-gray-300 pt-3">
+					{[...p.historial].reverse().map((h: any) => <span class="flex flex-col text-sm"><span class="flex justify-between gap-3"><span class="font-semibold">{h.estado_anterior === h.estado_nuevo ? 'Nota' : ESTADOS[h.estado_nuevo]}</span><span class="text-gray-500">{dia(h.creado_en)} {hora(h.creado_en)}</span></span>{h.nota && <span class="text-gray-500">{h.nota}</span>}</span>)}
+				</div>
+			</dl>
+			<form method="post" class="flex flex-col gap-3.5">
+				<input type="hidden" name="id" value={p.id} /><input type="hidden" name="accion" value="datos" />
+				{!conRetiro && !juntar && <Campo etiqueta="Nº de seguimiento del correo" nombre="numeroSeguimiento" valor={p.numero_seguimiento} maxlength="80" />}
+				<Campo etiqueta="Nº de factura" nombre="facturaNumero" valor={p.factura_numero} maxlength="40" />
+				<Campo etiqueta="Nota interna" nombre="notaInterna" tipo="area" valor={p.nota_interna} maxlength="1000" rows="2" />
+				<button class="btn btn-secundario self-start">Guardar</button>
+			</form>
+		</div>
+	</details>
+</div>
+
+<div class="z-30 flex items-center gap-6 bg-white max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:border-t max-lg:border-gray-300 max-lg:px-4 max-lg:pt-3 max-lg:pb-5 max-lg:empty:hidden lg:sticky lg:bottom-0 lg:mt-auto lg:-mb-7 lg:pt-3 lg:pb-7">
+	<div class="flex flex-col gap-1 max-lg:hidden"><span class="text-sm leading-[1.2] font-semibold whitespace-nowrap text-gray-500">{p.estado === 'pendiente_pago' ? 'Paga' : p.estado === 'a_revisar' ? 'Pago' : 'Pagó'} con {PAGOS[p.metodo_pago] === 'Transferencia' ? 'transferencia' : PAGOS[p.metodo_pago]}</span><span class="text-[32px] leading-[1.2] font-extrabold tracking-[-0.02em] whitespace-nowrap">{pesos(p.total_centavos)}</span></div>
+	{sigue && (() => {
+		const [estado, texto, Icono] = sigue;
+		const clase = ['flex min-h-14 w-full cursor-pointer items-center justify-center gap-2.5 rounded-2xl px-3 text-[17px] font-bold text-white disabled:opacity-60 lg:min-h-16 lg:gap-3 lg:rounded-[18px] lg:text-xl lg:font-extrabold', p.estado === 'pendiente_pago' ? 'bg-gray-900 hover:bg-gray-800' : 'bg-brand-500 hover:bg-brand-600'];
+		return estado === 'enviado' ? <button type="button" data-alta="pasar-enviado" class:list={clase}><Icono class="size-6 flex-none" aria-hidden="true" />{texto}</button> : (
+			<form method="post" class="flex-1" data-confirmar={pregunta}>
+				<input type="hidden" name="id" value={p.id} /><input type="hidden" name="estado" value={estado} />
+				<button class:list={clase}><Icono class="size-6 flex-none" aria-hidden="true" />{texto}</button>
+			</form>
+		);
+	})()}
+</div>
+
+{[...posibles, ...(sigue?.[0] === 'enviado' ? ['enviado'] : [])].map((e) => (
+	<dialog id={`pasar-${e}`} class={dialogo} aria-labelledby={`pasar-${e}-titulo`}>
+		<form method="post" class="flex flex-col gap-4 p-5 sm:p-6">
+			<div class="flex items-center justify-between gap-3"><h2 id={`pasar-${e}-titulo`} class="text-lg font-bold">{e === 'enviado' ? 'Cargar el seguimiento' : ACCIONES[e]}</h2><button type="button" data-cerrar class="btn-icono" title="Cerrar" aria-label="Cerrar"><X class="size-5" aria-hidden="true" /></button></div>
+			<input type="hidden" name="id" value={p.id} /><input type="hidden" name="estado" value={e} />
+			{e === 'enviado' ? <Campo etiqueta={`Nº de seguimiento${p.transporte ? ` de ${TRANSPORTES[p.transporte] ?? p.transporte}` : ''}`} nombre="numeroSeguimiento" valor={p.numero_seguimiento} required maxlength="80" /> : <Campo etiqueta="Nota interna (opcional)" nombre="nota" maxlength="500" />}
+			{e === 'reembolsado' && p.estado !== 'a_revisar' && <Interruptor etiqueta="Las prendas vuelven al stock" nombre="devolverStock" />}
+			{e === 'reembolsado' && (pagoMp ? <Interruptor etiqueta="Devolver la plata por Mercado Pago" nombre="devolverPlata" marcado /> : <p class="text-sm font-medium text-gray-500">Solo lo registra: la plata se devuelve por transferencia o desde Mercado Pago.</p>)}
+			<button class:list={['btn', ['cancelado', 'reembolsado'].includes(e) ? 'btn-peligro' : 'btn-primario']}>{e === 'enviado' ? 'Listo, avisarle a la clienta' : ACCIONES[e]}</button>
+		</form>
+	</dialog>
+))}

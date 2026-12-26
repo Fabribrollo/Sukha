@@ -1,66 +1,50 @@
 ---
-// Los campos de un producto, en tres partes que siguen el orden en que se piensa un producto: lo básico (nombre y
-// descripción), el precio y envío, y cómo se organiza (categoría, colecciones, marca, materiales). Los usan la ficha de edición,
-// que reparte cada parte en su tarjeta, y el modal de alta, que las muestra juntas (sin "parte"). El <form> y el botón los pone quien lo usa.
+// Los campos del alta de un producto (el modal «Nuevo producto»). El <form> y el botón los pone quien lo usa.
 import { Star } from '@lucide/astro';
 import Ayuda from './Ayuda.astro';
 import Campo from './Campo.astro';
-import { enCampo } from '../../lib/panel';
 
 interface Props {
-  p?: any;
   categorias: any[];
   colecciones: any[];
   opciones: { marcas: any[]; materiales: any[] };
   cuidados: string[];
-  parte?: 'basico' | 'precio' | 'organizacion';
 }
-const { p, categorias, colecciones, opciones, cuidados, parte } = Astro.props;
-// Opciones de cuidados: lo ya usado en otros productos, más el valor actual de este.
-const conActual = (lista: string[], actual: string | null | undefined) => (actual && !lista.includes(actual) ? [actual, ...lista] : lista);
-const ver = (esta: string) => !parte || parte === esta;
+const { categorias, colecciones, opciones, cuidados } = Astro.props;
 // Categoría en dos pasos: primero la principal y, si tiene subcategorías, la subcategoría (opcional). El formulario manda una sola
 // categoriaId (la más específica), igual que antes, así que lo guardado sigue funcionando.
 const principales = categorias.filter((c) => !c.padreId);
 const hijasPor = Object.fromEntries(principales.map((c) => [c.id, categorias.filter((h) => h.padreId === c.id).map((h) => ({ id: h.id, nombre: h.nombre }))]));
-const actual = categorias.find((c) => c.id === p?.categoriaId);
-const padreActual = actual ? (actual.padreId ?? actual.id) : principales[0]?.id;
-const hijaActual = actual?.padreId ? actual.id : null;
 ---
 
-{ver('basico') && (
 	<div class="space-y-4">
-		<Campo etiqueta="Nombre" nombre="nombre" valor={p?.nombre} required maxlength="120" />
-		<Campo etiqueta="Descripción" nombre="descripcion" tipo="area" valor={p?.descripcion} maxlength="5000" rows="6" />
+		<Campo etiqueta="Nombre" nombre="nombre" required maxlength="120" />
+		<Campo etiqueta="Descripción" nombre="descripcion" tipo="area" maxlength="5000" rows="6" />
 	</div>
-)}
-{ver('precio') && (
-	<div class:list={['grid grid-cols-1 gap-4 sm:grid-cols-3', !parte && 'mt-4']}>
-		<Campo etiqueta="Precio" nombre="precio" prefijo="$" inputmode="decimal" valor={enCampo(p?.precioCentavos)} required />
-		<Campo etiqueta="Precio de oferta" nombre="oferta" prefijo="$" inputmode="decimal" valor={enCampo(p?.precioOfertaCentavos)} ayuda="Si lo completás, se cobra este y el precio normal se muestra tachado. Vacío = sin oferta." />
-		<Campo etiqueta="Peso (g)" nombre="pesoGramos" inputmode="numeric" valor={p?.pesoGramos} ayuda="Para calcular el envío." />
-	</div>
-)}
-{ver('organizacion') && (
-	<div class:list={['space-y-4', !parte && 'mt-4']}>
-		<div data-categoria data-hijas={JSON.stringify(hijasPor)} data-hija-actual={hijaActual ?? ''} class="grid gap-4 sm:grid-cols-2">
-			<input type="hidden" name="categoriaId" value={hijaActual ?? padreActual ?? ''} />
+	<div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+		<Campo etiqueta="Precio" nombre="precio" prefijo="$" inputmode="decimal" required />
+		<Campo etiqueta="Precio de oferta" nombre="oferta" prefijo="$" inputmode="decimal" ayuda="Si lo completás, se cobra este y el precio normal se muestra tachado. Vacío = sin oferta." />
+		<Campo etiqueta="Peso (g)" nombre="pesoGramos" inputmode="numeric" ayuda="Para calcular el envío." />
+		</div>
+	<div class="mt-4 space-y-4">
+		<div data-categoria data-hijas={JSON.stringify(hijasPor)} class="grid gap-4 sm:grid-cols-2">
+			<input type="hidden" name="categoriaId" value={principales[0]?.id ?? ''} />
 			<Campo etiqueta="Categoría" nombre="categoriaPadre" tipo="select" data-combo data-crear="/api/admin/categorias">
-				{principales.map((c) => <option value={c.id} selected={c.id === padreActual}>{c.nombre}</option>)}
+				{principales.map((c) => <option value={c.id}>{c.nombre}</option>)}
 			</Campo>
 			<Campo etiqueta="Subcategoría (opcional)" nombre="categoriaHija" tipo="select"></Campo>
 		</div>
 		<fieldset class="space-y-2">
 			<legend class="etiqueta">Colecciones y portada</legend>
 			<label class="flex cursor-pointer items-center gap-2 text-sm font-medium text-gray-700 select-none">
-				<input type="checkbox" name="destacado" checked={p?.destacado === 1} class="peer sr-only" />
+				<input type="checkbox" name="destacado" class="peer sr-only" />
 				<Star class="peer-checked:fill-warning-500 peer-checked:text-warning-500 peer-focus-visible:ring-brand-500/30 size-6 rounded text-gray-300 peer-focus-visible:ring-3" aria-hidden="true" />
 				Destacado en la portada
 			</label>
 			<div class="max-h-56 space-y-2 overflow-y-auto">
 			{colecciones.map((c) => (
 				<label class="flex cursor-pointer items-center gap-2 text-sm text-gray-700 select-none">
-					<input type="checkbox" name="coleccion" value={c.id} checked={(p?.coleccionIds ?? []).includes(c.id)} class="text-brand-500 focus:ring-brand-500/30 size-4 rounded border-gray-300" />
+					<input type="checkbox" name="coleccion" value={c.id} class="text-brand-500 focus:ring-brand-500/30 size-4 rounded border-gray-300" />
 					{c.nombre}
 				</label>
 			))}
@@ -68,23 +52,18 @@ const hijaActual = actual?.padreId ? actual.id : null;
 		</fieldset>
 		<Campo etiqueta="Marca o distribuidor" nombre="marcaId" tipo="select" data-combo data-crear="/api/admin/marcas" ayuda="Solo lo ves vos: no se muestra en la tienda.">
 			<option value="">Sin especificar</option>
-			{opciones.marcas.map((m) => <option value={m.id} selected={m.id === p?.marcaId}>{m.nombre}</option>)}
+			{opciones.marcas.map((m) => <option value={m.id}>{m.nombre}</option>)}
 		</Campo>
 		<Campo etiqueta="Cuidados" nombre="cuidados" tipo="select" data-combo data-libre>
 			<option value="">Sin especificar</option>
-			{conActual(cuidados, p?.cuidados).map((c) => <option value={c} selected={c === p?.cuidados}>{c}</option>)}
+			{cuidados.map((c) => <option value={c}>{c}</option>)}
 		</Campo>
 		<fieldset data-materiales class="space-y-2">
 			<legend class="etiqueta">Materiales <Ayuda>Buscá o escribí uno nuevo. Podés elegir varios; en la tienda se muestran separados por coma.</Ayuda></legend>
-			<div data-elegidos class="flex flex-wrap gap-2">
-				{(p?.materialIds ?? []).map((mid: number) => opciones.materiales.find((m) => m.id === mid)).filter(Boolean).map((m) => (
-					<span data-chip={m.id} class="inline-flex min-h-9 items-center gap-1 rounded-lg border border-gray-300 bg-gray-50 pr-1 pl-3 text-sm text-gray-700">{m.nombre}<input type="hidden" name="material" value={m.id} /><button type="button" data-quitar-chip class="btn-icono size-7" title="Quitar" aria-label={`Quitar ${m.nombre}`}>×</button></span>
-				))}
-			</div>
+			<div data-elegidos class="flex flex-wrap gap-2"></div>
 			<select aria-label="Agregar material" data-crear="/api/admin/materiales" class="campo">
 				<option value="" disabled selected></option>
 				{opciones.materiales.map((m) => <option value={m.id}>{m.nombre}</option>)}
 			</select>
 		</fieldset>
 	</div>
-)}

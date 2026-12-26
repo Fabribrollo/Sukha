@@ -16,7 +16,7 @@ async function datos(db: Db, soloConProductos = false) {
       slug: categoria.slug,
       padreId: categoria.padreId,
       imagen: categoria.claveImagen,
-      publicados: sql<number>`(SELECT COUNT(*) FROM producto p WHERE p.categoria_id = categoria.id AND p.estado = 'publicado')`,
+      publicados: sql<number>`(SELECT COUNT(*) FROM producto p WHERE p.categoria_id = categoria.id AND p.estado = 'publicado' AND p.en_tienda = 1)`,
     })
     .from(categoria)
     .where(eq(categoria.activa, 1))
@@ -30,8 +30,8 @@ async function datos(db: Db, soloConProductos = false) {
       nombre: coleccion.nombre,
       slug: coleccion.slug,
       // La primera foto de su primer producto publicado.
-      imagen: sql<string | null>`(SELECT i.clave FROM producto_coleccion pc JOIN producto p ON p.id = pc.producto_id AND p.estado = 'publicado' JOIN imagen i ON i.producto_id = p.id WHERE pc.coleccion_id = coleccion.id ORDER BY i.orden, i.id LIMIT 1)`,
-      publicados: sql<number>`(SELECT COUNT(*) FROM producto_coleccion pc JOIN producto p ON p.id = pc.producto_id AND p.estado = 'publicado' WHERE pc.coleccion_id = coleccion.id)`,
+      imagen: sql<string | null>`(SELECT i.clave FROM producto_coleccion pc JOIN producto p ON p.id = pc.producto_id AND p.estado = 'publicado' AND p.en_tienda = 1 JOIN imagen i ON i.producto_id = p.id WHERE pc.coleccion_id = coleccion.id ORDER BY i.orden, i.id LIMIT 1)`,
+      publicados: sql<number>`(SELECT COUNT(*) FROM producto_coleccion pc JOIN producto p ON p.id = pc.producto_id AND p.estado = 'publicado' AND p.en_tienda = 1 WHERE pc.coleccion_id = coleccion.id)`,
     })
     .from(coleccion)
     .where(eq(coleccion.activa, 1));
@@ -44,7 +44,8 @@ async function datos(db: Db, soloConProductos = false) {
 type Datos = Awaited<ReturnType<typeof datos>>;
 
 export function cabeceraPorDefecto({ cats, cols }: Datos): Cabecera {
-  const principales = cats.filter((c) => !c.padreId);
+  // El menú admite 14 entradas (validations/cabecera): con más categorías, las que sobran se agregan a mano desde el editor.
+  const principales = cats.filter((c) => !c.padreId).slice(0, 11);
   return Cabecera.parse({
     items: [
       { id: 'nuevo0001', tipo: 'enlace', texto: 'Lo nuevo', enlace: '/productos' },

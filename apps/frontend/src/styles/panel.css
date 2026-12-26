@@ -1,12 +1,15 @@
 /* Panel de administración de Sukhä, sobre Tailwind 4.
-   La paleta, las sombras y los tamaños de texto vienen de TailAdmin (https://tailadmin.com, licencia MIT),
-   igual que el estilo de sus componentes: menú lateral, tarjetas, insignias, botones, tablas y campos. */
+   La estructura de los componentes viene de TailAdmin (https://tailadmin.com, licencia MIT); los colores, la letra y las
+   medidas, del rediseño del panel (docs/diseno-panel-traspaso.md): papel, tinta y terracota solo para la acción principal. */
 @import 'tailwindcss';
 @plugin '@tailwindcss/forms';
 
 @theme {
-  /* Tipografía del sistema: la clásica de cada dispositivo (Segoe UI en Windows, San Francisco en iPhone y Mac, Roboto en Android). No descarga nada. */
-  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-sans: Figtree, system-ui, sans-serif;
+  --text-sm--line-height: 1.3;
+  --text-base--line-height: 1.3;
+  --text-lg--line-height: 1.3;
+  --text-xl--line-height: 1.3;
 
   --text-title-sm: 30px;
   --text-title-sm--line-height: 38px;
@@ -19,112 +22,120 @@
   --text-theme-xs: 12px;
   --text-theme-xs--line-height: 18px;
 
-  --color-brand-25: #f2f7ff;
-  --color-brand-50: #ecf3ff;
-  --color-brand-100: #dde9ff;
-  --color-brand-200: #c2d6ff;
-  --color-brand-300: #9cb9ff;
-  --color-brand-400: #7592ff;
-  --color-brand-500: #465fff;
-  --color-brand-600: #3641f5;
-  --color-brand-700: #2a31d8;
+  --color-brand-25: #fbf6f4;
+  --color-brand-50: #f6ece7;
+  --color-brand-100: #ead9d1;
+  --color-brand-200: #dfc4b9;
+  --color-brand-300: #d9a590;
+  --color-brand-400: #b8694f;
+  --color-brand-500: #9c3d22;
+  --color-brand-600: #862f17;
+  --color-brand-700: #6f2612;
 
-  --color-gray-25: #fcfcfd;
-  --color-gray-50: #f9fafb;
-  --color-gray-100: #f2f4f7;
-  --color-gray-200: #e4e7ec;
-  --color-gray-300: #d0d5dd;
-  --color-gray-400: #98a2b3;
-  --color-gray-500: #667085;
-  --color-gray-600: #475467;
-  --color-gray-700: #344054;
-  --color-gray-800: #1d2939;
-  --color-gray-900: #101828;
+  --color-gray-25: #fbfaf8;
+  --color-gray-50: #f9f8f6;
+  --color-gray-100: #f5f4f1;
+  --color-gray-200: #dcd7cc;
+  --color-gray-300: #cfc9bd;
+  --color-gray-400: #8f897e;
+  --color-gray-500: #625d55;
+  --color-gray-600: #625d55;
+  --color-gray-700: #3d3a34;
+  --color-gray-800: #1e1c19;
+  --color-gray-900: #1e1c19;
 
-  --color-success-50: #ecfdf3;
-  --color-success-100: #d1fadf;
-  --color-success-500: #12b76a;
-  --color-success-600: #039855;
-  --color-success-700: #027a48;
+  --color-success-50: #daf3e2;
+  --color-success-100: #c3ead0;
+  --color-success-500: #0c7a43;
+  --color-success-600: #0c6438;
+  --color-success-700: #0c6438;
 
-  --color-error-50: #fef3f2;
-  --color-error-100: #fee4e2;
-  --color-error-300: #fda29b;
-  --color-error-500: #f04438;
-  --color-error-600: #d92d20;
-  --color-error-700: #b42318;
+  --color-error-50: #ffe0db;
+  --color-error-100: #ffd0c9;
+  --color-error-300: #f0a59b;
+  --color-error-500: #c62f22;
+  --color-error-600: #a81e14;
+  --color-error-700: #a81e14;
 
-  --color-warning-50: #fffaeb;
-  --color-warning-100: #fef0c7;
-  --color-warning-500: #f79009;
-  --color-warning-600: #dc6803;
-  --color-warning-700: #b54708;
+  --color-warning-50: #ffe9c2;
+  --color-warning-100: #ffdd9e;
+  --color-warning-500: #b56a00;
+  --color-warning-600: #7a4200;
+  --color-warning-700: #7a4200;
 
-  --color-blue-light-50: #f0f9ff;
-  --color-blue-light-100: #e0f2fe;
-  --color-blue-light-500: #0ba5ec;
-  --color-blue-light-600: #0086c9;
+  --color-blue-light-50: #f0eeea;
+  --color-blue-light-100: #e6e2da;
+  --color-blue-light-500: #625d55;
+  --color-blue-light-600: #3d3a34;
 
-  --color-purple-50: #f4f3ff;
-  --color-purple-500: #7a5af8;
-  --color-purple-600: #6938ef;
+  --color-purple-50: #ead9d1;
+  --color-purple-500: #9c3d22;
+  --color-purple-600: #6f2612;
 
   --shadow-theme-xs: 0px 1px 2px 0px rgba(16, 24, 40, 0.05);
   --shadow-theme-sm: 0px 1px 3px 0px rgba(16, 24, 40, 0.1), 0px 1px 2px 0px rgba(16, 24, 40, 0.06);
   --shadow-theme-lg: 0px 12px 16px -4px rgba(16, 24, 40, 0.08), 0px 4px 6px -2px rgba(16, 24, 40, 0.03);
 }
 
-/* ───────────── Menú lateral (TailAdmin) ───────────── */
+/* ───────────── Menú lateral ───────────── */
 @utility menu-item {
-  @apply relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium;
+  @apply flex min-h-10 items-center gap-2.5 rounded-[11px] px-2.5 text-[15px] font-medium text-[#e6e1d8] hover:bg-[#34312c] aria-[current=page]:bg-white aria-[current=page]:font-bold aria-[current=page]:text-gray-900;
 }
-@utility menu-item-active {
-  @apply bg-brand-50 text-brand-500;
-}
-@utility menu-item-inactive {
-  @apply text-gray-700 hover:bg-gray-100;
+@utility menu-numero {
+  @apply flex h-6 min-w-6 items-center justify-center rounded-xl bg-brand-500 px-[5px] text-[13px] font-bold text-white;
 }
 
 /* ───────────── Campos de formulario ───────────── */
 @utility campo {
-  @apply shadow-theme-xs focus:border-brand-300 focus:ring-brand-500/10 h-11 w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:ring-3 focus:outline-hidden;
+  @apply h-12 w-full rounded-xl border-[1.5px] border-gray-400 bg-white px-3.5 py-2.5 text-base text-gray-800 placeholder:text-gray-500 focus:border-gray-900 focus:ring-3 focus:ring-gray-900/10 focus:outline-hidden;
 }
 @utility etiqueta {
-  @apply mb-1.5 flex items-center gap-1.5 text-sm font-medium text-gray-700;
+  @apply mb-1.5 flex items-center gap-1.5 text-sm font-semibold text-gray-500;
 }
 
 /* ───────────── Botones ───────────── */
 @utility btn {
-  @apply shadow-theme-xs inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium whitespace-nowrap transition focus-visible:ring-3 focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-[15px] font-bold whitespace-nowrap transition focus-visible:ring-3 focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50;
 }
 @utility btn-primario {
   @apply bg-brand-500 hover:bg-brand-600 focus-visible:ring-brand-500/30 text-white;
 }
 @utility btn-secundario {
-  @apply bg-white text-gray-700 ring-1 ring-gray-300 ring-inset hover:bg-gray-50 focus-visible:ring-gray-300;
+  @apply bg-gray-100 text-gray-900 hover:bg-[#ebe8e2] focus-visible:ring-gray-300;
+}
+@utility btn-tinta {
+  @apply bg-gray-900 text-white hover:bg-gray-700 focus-visible:ring-gray-400;
+}
+/* La acción principal de una pantalla, a todo el ancho. */
+@utility btn-grande {
+  @apply flex min-h-16 w-full cursor-pointer items-center justify-center gap-3 rounded-[18px] bg-brand-500 px-4 text-xl font-extrabold text-white transition hover:bg-brand-600 focus-visible:ring-3 focus-visible:ring-brand-500/40 focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50;
+}
+/* Etiqueta chica de estado: el color va aparte. */
+@utility chip {
+  @apply inline-block flex-none rounded-[9px] px-2.5 py-1 text-[13px] leading-[1.3] font-bold whitespace-nowrap;
 }
 @utility btn-peligro {
   @apply bg-error-500 hover:bg-error-600 focus-visible:ring-error-500/30 text-white;
 }
 @utility btn-peligro-suave {
-  @apply text-error-600 ring-error-300 hover:bg-error-50 bg-white ring-1 ring-inset;
+  @apply bg-error-50 text-error-600 hover:bg-error-100;
 }
 /* Botón de solo ícono: lleva siempre title y aria-label con lo que hace. */
 @utility btn-icono {
-  @apply inline-flex size-9 cursor-pointer items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100 hover:text-gray-700 focus-visible:ring-3 focus-visible:ring-gray-300 focus-visible:outline-hidden;
+  @apply inline-flex size-10 cursor-pointer items-center justify-center rounded-xl text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 focus-visible:ring-3 focus-visible:ring-gray-300 focus-visible:outline-hidden;
 }
 
 /* ───────────── Tablas ───────────── */
 @utility th {
-  @apply text-theme-xs px-4 py-3 text-left font-medium whitespace-nowrap text-gray-500 sm:px-6;
+  @apply px-3 py-2.5 text-left text-[13px] font-semibold whitespace-nowrap text-gray-500;
 }
 @utility td {
-  @apply text-theme-sm px-4 py-3 align-middle text-gray-700 sm:px-6;
+  @apply px-3 py-3 align-middle text-[15px] text-gray-800;
 }
 
 @layer base {
   body {
-    @apply bg-gray-50 font-sans text-gray-800 antialiased;
+    @apply bg-white font-sans text-[15px] leading-[1.3] text-gray-900 antialiased;
   }
   /* Los números de montos y cantidades se alinean en columnas. */
   .num {
@@ -230,23 +241,127 @@ th.num {
 }
 
 /* ───────────── Cambiar de vista: lista o cuadrícula (scripts/vista.ts) ───────────── */
-.vista-botones { display: inline-flex; gap: 0.25rem; border-radius: 0.75rem; background: var(--color-gray-100); padding: 0.25rem; align-self: flex-start; }
-.vista-botones button { display: inline-flex; height: 2.25rem; width: 2.25rem; cursor: pointer; align-items: center; justify-content: center; border-radius: 0.5rem; color: var(--color-gray-500); transition: background-color 150ms, color 150ms; }
-.vista-botones button:hover { color: var(--color-gray-700); }
-.vista-botones button[aria-pressed='true'] { background: #fff; color: var(--color-gray-900); box-shadow: var(--shadow-theme-xs); }
+.vista-botones { display: inline-flex; flex: none; padding: 4px; border-radius: 14px; background: var(--color-gray-100); }
+.vista-botones button { display: inline-flex; width: 44px; height: 40px; cursor: pointer; align-items: center; justify-content: center; border-radius: 10px; }
+.vista-botones button[aria-pressed='true'] { background: #fff; }
 .vista-botones button:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--color-gray-300); }
 
-/* Cuadrícula de productos: fotos grandes. */
-.grilla-productos { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 1rem; padding: 1rem; }
-@media (min-width: 640px) { .grilla-productos { grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); padding: 1.25rem; } }
-.grilla-productos[hidden] { display: none; }
 
-/* Cuadrícula de categorías: la misma lista, con cada categoría como tarjeta vertical y la foto grande. */
-[data-vista-actual='grilla'] .lista-categorias { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 1rem; padding: 0 1rem 1rem; }
-@media (min-width: 640px) { [data-vista-actual='grilla'] .lista-categorias { grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); padding: 0 1.25rem 1.25rem; } }
-[data-vista-actual='grilla'] .lista-categorias > li { border: 1px solid var(--color-gray-200) !important; border-radius: 0.75rem; overflow: hidden; }
-[data-vista-actual='grilla'] .lista-categorias > li[hidden] { display: none; }
-[data-vista-actual='grilla'] .lista-categorias .categoria-fila.categoria-fila { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 0.75rem; padding: 0.75rem; }
-[data-vista-actual='grilla'] .lista-categorias .categoria-miniatura.categoria-miniatura { width: 100%; height: auto; aspect-ratio: 3 / 4; }
-[data-vista-actual='grilla'] .lista-categorias .categoria-acciones.categoria-acciones { width: 100%; padding-top: 0; border-top: 0; }
-[data-vista-actual='grilla'] .lista-categorias .categoria-acciones .btn { flex: 1; }
+/* ───────────── Hoja derecha: de todo el alto, con las puntas izquierdas redondeadas ───────────── */
+.hoja { position: relative; z-index: 1; flex: none; background: #fff; }
+@media (min-width: 1024px) {
+  .hoja { border-radius: 28px 0 0 28px; box-shadow: 0 0 0 1px #dcd7cc, -4px 0 16px rgba(30, 28, 25, 0.16); }
+  /* Lo de adentro acompaña al bajar por una lista larga. */
+  .hoja > .hoja-fija { position: sticky; top: 0; min-height: 100dvh; max-height: 100dvh; overflow-y: auto; }
+}
+/* Tablas nuevas: grilla con la fila entera como enlace; las columnas van en --columnas. */
+.lista-cabeza, .lista-fila { display: grid; grid-template-columns: var(--columnas); align-items: center; gap: 16px; padding: 0 12px; }
+.lista-cabeza { min-height: 38px; font-size: 13px; font-weight: 600; color: var(--color-gray-500); }
+.lista-fila { min-height: var(--alto, 68px); padding-block: 6px; border-top: 1px solid #cfc9bd; }
+.lista-fila:last-child { border-bottom: 1px solid #cfc9bd; }
+a.lista-fila:hover, .lista-fila[aria-current] { background: var(--color-gray-100); }
+.lista-fila > *, .lista-cabeza > * { min-width: 0; }
+@media (max-width: 767px) {
+  .lista-cabeza { display: none; }
+  .lista-fila { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 12px 0; }
+}
+.foto-prenda { flex: none; object-fit: cover; object-position: 50% 25%; background: var(--color-gray-100); }
+/* Períodos «Hoy | Ayer | 7d…» y cualquier elección corta entre pocas opciones. */
+.segmentos { display: inline-flex; flex: none; padding: 4px; border-radius: 14px; background: var(--color-gray-100); }
+.segmentos > * { display: flex; min-height: 38px; cursor: pointer; align-items: center; padding: 0 14px; border-radius: 10px; font-size: 14px; font-weight: 500; white-space: nowrap; color: var(--color-gray-500); }
+.segmentos > *:hover { color: var(--color-gray-900); }
+.segmentos > [aria-current], .segmentos > [aria-pressed='true'] { background: #fff; font-weight: 700; color: var(--color-gray-900); }
+@media (max-width: 767px) { .segmentos > * { min-height: 44px; padding: 0 10px; font-size: 13px; } }
+/* Barra de abajo en el celular: lo fijo de cada pantalla se apoya arriba de ella. */
+:root { --barra-celular: calc(69px + env(safe-area-inset-bottom, 0px)); }
+@media (min-width: 1024px) { :root { --barra-celular: 0px; } }
+@media print { .no-imprimir { display: none !important; } }
+/* Cantidad editable de Stock: rojo sin nada, amarillo si quedan pocas. */
+.campo-stock { width: 58px; height: 40px; flex: none; padding: 0; border: 1.5px solid var(--color-gray-400); border-radius: 11px; background: #fff; text-align: center; font-size: 18px; font-weight: 800; }
+.campo-stock[data-nivel='cero'] { background: #ffe0db; color: #a81e14; }
+.campo-stock[data-nivel='pocos'] { background: #ffe9c2; color: #7a4200; }
+.campo-stock:focus { border-color: var(--color-gray-900); box-shadow: none; }
+/* Menú «Más acciones» y paneles que se abren desde un botón (<details data-menu>, scripts/menu.ts). */
+details[data-menu] { position: relative; }
+details[data-menu] > summary { list-style: none; }
+details[data-menu] > summary::-webkit-details-marker { display: none; }
+details[data-menu] > :not(summary) { position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; min-width: 230px; padding: 8px; border: 1px solid var(--color-gray-300); border-radius: 14px; background: #fff; box-shadow: 0 8px 24px rgb(30 28 25 / 0.18); }
+.menu-accion { display: flex; width: 100%; min-height: 44px; cursor: pointer; align-items: center; gap: 12px; border-radius: 10px; padding: 0 12px; font-size: 15px; font-weight: 600; white-space: nowrap; }
+.menu-accion:hover { background: var(--color-gray-100); }
+.casilla { width: 20px; height: 20px; flex: none; border: 1.5px solid var(--color-gray-400); border-radius: 4px; color: var(--color-brand-500); cursor: pointer; }
+/* Ficha de producto: controles sobre cada foto (en la computadora, al pasar el mouse) y partes que se despliegan. */
+.ficha-foto-boton { position: absolute; z-index: 1; display: flex; width: 36px; height: 36px; cursor: pointer; align-items: center; justify-content: center; border-radius: 10px; background: rgb(255 255 255 / 0.95); }
+@media (hover: hover) {
+  .ficha-foto .ficha-foto-boton, .ficha-foto .ficha-foto-oculto { opacity: 0; transition: opacity 150ms; }
+  .ficha-foto:hover :is(.ficha-foto-boton, .ficha-foto-oculto), .ficha-foto:focus-within :is(.ficha-foto-boton, .ficha-foto-oculto) { opacity: 1; }
+}
+.ficha-mas { flex: 1 1 280px; min-width: 0; }
+.ficha-mas[open] { flex-basis: 100%; }
+.ficha-mas > summary { display: flex; width: fit-content; min-height: 44px; margin-bottom: 8px; padding: 0 16px 0 12px; cursor: pointer; list-style: none; align-items: center; gap: 6px; border-radius: 12px; background: var(--color-gray-100); font-size: 15px; font-weight: 700; }
+.ficha-mas > summary::-webkit-details-marker { display: none; }
+.ficha-mas > summary:hover { background: #ebe8e2; }
+.ficha-mas[open] > summary svg { transform: rotate(180deg); }
+/* Interruptor: verde prendido, gris apagado. */
+.interruptor { appearance: none; position: relative; width: 46px; height: 28px; flex: none; cursor: pointer; border: 0; border-radius: 14px; background: #a39d92; transition: background-color 150ms; }
+.interruptor::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 11px; background: #fff; transition: transform 150ms; }
+.interruptor:checked, .interruptor:checked:hover, .interruptor:checked:focus { background: var(--color-success-500); }
+.interruptor:checked::after { transform: translateX(18px); }
+.interruptor:focus-visible { outline: 2px solid var(--color-gray-900); outline-offset: 2px; }
+.variantes-fila { display: grid; min-width: max-content; grid-template-columns: var(--pc); align-items: center; justify-items: center; padding: 0 18px; }
+.ficha-precios { display: flex; flex-direction: column; gap: 14px; padding: 22px; border-radius: 20px; background: var(--color-gray-100); }
+.ficha-precio { display: flex; flex-direction: column; gap: 14px; }
+.ficha-costo { display: flex; flex-direction: column; gap: 8px; }
+@media (min-width: 1024px) { :is(.fila-icono, .fila-flecha, .fila-valor) { display: none; } }
+/* Fotos de la ficha: en la computadora, cuatro por fila. En el celular la primera va grande y las demás chicas a su lado;
+   con [data-grandes] se agrandan todas, con sus controles. */
+.ficha-fotos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; --alto-foto: 260px; }
+.ficha-fotos .foto-prenda, .ficha-fotos-agregar label { height: var(--alto-foto); }
+@media (max-width: 1023px) {
+  .variantes-fila { min-width: var(--ancho); grid-template-columns: var(--cel); gap: 8px; padding: 0 12px; }
+  .ficha-precios { display: contents; }
+  .ficha-precio { order: 3; margin-top: -6px; flex-flow: row wrap; align-items: end; justify-content: space-between; gap: 4px 8px; }
+  .ficha-fotos { grid-template-columns: 150fr 94fr 94fr; gap: 10px; --alto-foto: 63px; }
+  .ficha-foto:first-child { grid-row: span 2; }
+  .ficha-foto:first-child .foto-prenda { height: 136px; }
+  .ficha-fotos-agregar { grid-column: span 2; }
+  .ficha-fotos-agregar:only-child, [data-seccion-fotos]:not(:has(.ficha-foto)) .ficha-fotos-agregar { grid-column: 1 / -1; }
+  [data-seccion-fotos]:not([data-grandes]) :is(.ficha-foto-boton, select) { display: none; }
+  [data-grandes] .ficha-fotos { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; --alto-foto: 190px; }
+  [data-grandes] .ficha-foto:first-child { grid-row: auto; }
+  [data-grandes] .ficha-foto:first-child .foto-prenda { height: 190px; }
+  [data-grandes] .ficha-fotos-agregar { grid-column: auto; }
+  /* Lo demás son renglones: ícono, nombre, valor y flecha. Los que son un campo se tocan y se elige ahí mismo. */
+  .ficha-mas, .ficha-fila, .ficha-costo { flex: none; margin-top: -16px; border-top: 1px solid var(--color-gray-300); }
+  .ficha-mas > summary { width: 100%; min-height: 43px; margin: 0; padding: 0; background: none; gap: 12px; font-weight: 600; }
+  .ficha-mas > summary:hover { background: none; }
+  .ficha-mas[open] { padding-bottom: 14px; }
+  .ficha-mas[open] > summary svg { transform: none; }
+  .ficha-mas[open] > summary .fila-flecha { transform: rotate(90deg); }
+  .fila-icono { width: 20px; height: 20px; flex: none; }
+  .fila-flecha { width: 18px; height: 18px; flex: none; }
+  .fila-valor { margin-left: auto; font-size: 14px; font-weight: 500; color: var(--color-gray-500); }
+  .ficha-costo { order: 7; padding-bottom: 6px; }
+  .ficha-precios ~ div > .ficha-fila:first-child { margin-top: 0; }
+  .ficha-fila { display: flex; min-height: 43px; align-items: center; gap: 12px; }
+  .ficha-fila > div { display: flex; min-width: 0; flex: 1; align-items: center; gap: 8px; }
+  .ficha-fila > div > :not(.etiqueta) { flex: 1; min-width: 0; }
+  .ficha-fila .etiqueta { flex: none; margin: 0; font-size: 15px; font-weight: 600; color: inherit; }
+  .ficha-fila :is(input, .campo) { height: 40px; min-height: 0; border: 0; padding: 0; background: none; text-align: right; font-size: 14px; font-weight: 500; color: var(--color-gray-500); box-shadow: none; }
+}
+/* «Tienda online», arriba en el celular: es la etiqueta del interruptor de la hoja. */
+.ficha-pastilla { display: flex; min-height: 44px; cursor: pointer; align-items: center; gap: 10px; padding: 0 14px; border-radius: 14px; background: var(--color-gray-100); font-weight: 700; color: var(--color-gray-500); }
+.ficha-pastilla svg { width: 20px; height: 20px; padding: 3px; border: 1.5px solid var(--color-gray-400); border-radius: 4px; color: transparent; background: #fff; }
+body:has(#enTienda:checked) .ficha-pastilla { background: #d9f2e1; color: var(--color-success-600); }
+body:has(#enTienda:checked) .ficha-pastilla svg { border-color: var(--color-success-500); background: var(--color-success-500); color: #fff; }
+@media (min-width: 1024px) { .ficha-pastilla { display: none; } }
+/* Carga rápida: la fila de cada prenda y los campos que se despliegan. */
+.carga-fila { display: grid; grid-template-columns: 48px minmax(0, 1.3fr) 120px 96px 90px minmax(0, 1fr) 56px 96px 36px; align-items: center; gap: 14px; padding: 0 12px; }
+.carga-campo, .carga-campos .campo { width: 100%; height: 44px; padding-block: 0; padding-left: 12px; border: 1.5px solid var(--color-gray-400); border-radius: 10px; background: #fff; font-size: 15px; font-weight: 700; }
+.carga-campo:focus { border-color: var(--color-gray-900); box-shadow: none; }
+.carga-campos { display: grid; grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: 14px; }
+@media (max-width: 1023px) {
+  .carga-fila { grid-template-columns: 48px minmax(0, 1fr) auto 36px; }
+  .carga-fila > :nth-child(n + 3):nth-child(-n + 7) { display: none; }
+  .carga-campos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .carga-campos > :is(:first-child, :last-child) { grid-column: 1 / -1; }
+}

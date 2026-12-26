@@ -1,0 +1,20 @@
+---
+import CatalogoNav from '../../../components/panel/CatalogoNav.astro';
+import Panel from '../../../layouts/Panel.astro';
+import { leer } from '../../../lib/api';
+import { dia } from '../../../lib/panel';
+
+export const prerender = false;
+const { variantes, fecha } = await leer(Astro.request, '/api/admin/stock/ingresos/ultimo');
+---
+
+<Panel titulo="Etiquetas" doble>
+	<CatalogoNav slot="secciones" actual="etiquetas" />
+	<div data-isla class="flex flex-1 flex-col" data-datos={JSON.stringify({ base: variantes, fecha: fecha ? dia(fecha) : undefined })}></div>
+</Panel>
+
+<script>
+	import Etiquetas from '../../../components/panel/Etiquetas';
+	import { montar } from '../../../components/panel/montar';
+	montar(Etiquetas);
+</script>

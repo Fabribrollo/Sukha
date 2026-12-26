@@ -1,0 +1,6 @@
+---
+// Cómo cerró una caja. Hasta $ 1.000 de menos es un vuelto mal dado (amarillo); más que eso, rojo.
+import { pesos } from '../../lib/formato';
+const { diferencia: d } = Astro.props as { diferencia: number };
+---
+<span class:list={['chip', d === 0 ? 'bg-success-50 text-success-600' : d > 0 || d >= -100_000 ? 'bg-warning-50 text-warning-600' : 'bg-error-50 text-error-600']}>{d === 0 ? 'Justa' : `${d > 0 ? 'Sobraron' : 'Faltaron'} ${pesos(Math.abs(d))}`}</span>

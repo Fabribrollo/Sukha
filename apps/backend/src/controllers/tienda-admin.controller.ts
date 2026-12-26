@@ -8,12 +8,12 @@ import * as envios from '../services/envios.service';
 import { cambiarEstado as aplicarCambio } from '../services/estados.service';
 import { cargarPedido } from '../services/pedidos.service';
 import { reembolsarEnMercadoPago } from '../services/pagos.service';
-import { editarSolicitud as guardarSolicitud, listarSolicitudes as buscarSolicitudes } from '../services/postventa.service';
+import { aprobarCambio, crearClienta, editarSolicitud as guardarSolicitud, listarSolicitudes as buscarSolicitudes, verSolicitud as buscarSolicitud } from '../services/postventa.service';
 import * as reportes from '../services/reportes.service';
 import * as ventaManual from '../services/venta-manual.service';
 import * as carritos from '../services/carritos.service';
 import * as plantillas from '../services/plantillas.service';
-import { envolverEmail } from '../services/emails.service';
+import { emailSimple, envolverEmail } from '../services/emails.service';
 import { Resend } from 'resend';
 import { ErrorApp } from '../utils/errores';
 import { cuerpo, idDe } from '../utils/http';
@@ -24,6 +24,7 @@ type C = Context<AppEnv>;
 // ───────────── Envíos ─────────────
 export const listarZonas = async (c: C) => c.json(await envios.listarZonas(conectar(c.env)));
 export const crearZona = async (c: C) => c.json(await envios.crearZona(conectar(c.env), await cuerpo(c, v.NuevaZona)), 201);
+export const envioGratis = async (c: C) => c.json(await envios.envioGratis(conectar(c.env), (await cuerpo(c, v.EnvioGratis)).desdeCentavos));
 export const editarZona = async (c: C) => c.json(await envios.editarZona(conectar(c.env), idDe(c), await cuerpo(c, v.EdicionZona)));
 export const agregarRango = async (c: C) =>
   c.json(await envios.agregarRango(conectar(c.env), idDe(c), await cuerpo(c, v.NuevoRango)), 201);
@@ -61,6 +62,7 @@ export const listarPedidos = async (c: C) =>
       q: c.req.query('q'),
       pagina: Number(c.req.query('pagina')) || 1,
       desde: c.req.query('desde'),
+      viejasPrimero: c.req.query('orden') === 'viejas',
     }),
   );
 export const conteosPedidos = async (c: C) => c.json(await reportes.conteosPedidos(c.env.DB));
@@ -131,6 +133,8 @@ export async function editarPedido(c: C) {
 
 // ───────────── Post-venta ─────────────
 export const listarSolicitudes = async (c: C) => c.json(await buscarSolicitudes(c.env.DB, c.req.query('estado')));
+export const verSolicitud = async (c: C) => c.json(await buscarSolicitud(c.env.DB, idDe(c)));
+export const cambiarPrendas = async (c: C) => c.json(await aprobarCambio(c.env.DB, c.var.adminId, idDe(c), (await cuerpo(c, v.CambioDePrendas)).items));
 export const editarSolicitud = async (c: C) =>
   c.json(await guardarSolicitud(c.env.DB, idDe(c), await cuerpo(c, v.EdicionSolicitud)));
 
@@ -148,9 +152,9 @@ function periodo(c: C) {
 }
 
 export async function verResumen(c: C) {
-  const { desde, hasta } = periodo(c);
+  const { desde } = periodo(c);
   const { stock_bajo_umbral } = await leerConfiguracion(c.env.DB);
-  return c.json(await reportes.resumen(c.env.DB, desde, hasta, stock_bajo_umbral));
+  return c.json(await reportes.resumen(c.env.DB, desde, stock_bajo_umbral));
 }
 
 const csv = (c: C, nombre: string, lista: Record<string, unknown>[]) =>
@@ -170,32 +174,36 @@ function diasDelReporte(c: C) {
   const desde = c.req.query('desde') || `${hoy.slice(0, 8)}01`;
   const hasta = c.req.query('hasta') || hoy;
   if (!dia.test(desde) || !dia.test(hasta) || desde > hasta) throw new ErrorApp(400, 'Revisá las fechas: van como AAAA-MM-DD y «desde» no puede ser posterior a «hasta».');
-  return { desde, hasta };
+  // El período anterior, para comparar: solo si llegan sus dos fechas.
+  const [antesDesde, antesHasta] = [c.req.query('antesDesde') ?? '', c.req.query('antesHasta') ?? ''];
+  const canal = c.req.query('canal');
+  return { desde, hasta, ...(dia.test(antesDesde) && dia.test(antesHasta) ? { antesDesde, antesHasta } : {}), canal: canal === 'online' || canal === 'local' ? (canal as reportes.Canal) : undefined };
 }
 export async function verReporte(c: C) {
-  const { desde, hasta } = diasDelReporte(c);
-  return c.json(await reportes.reporteDeVentas(c.env.DB, desde, hasta));
+  return c.json(await reportes.reporteDeVentas(c.env.DB, diasDelReporte(c)));
 }
-// El mismo reporte en CSV, una tabla por vez (?tabla=dias|meses|productos|pagos|zonas|marcas).
+// El mismo reporte en CSV, una tabla por vez (?tabla=dias|productos|pagos|zonas|marcas).
 export async function exportarReporte(c: C) {
-  const { desde, hasta } = diasDelReporte(c);
-  const r = await reportes.reporteDeVentas(c.env.DB, desde, hasta);
+  const q = diasDelReporte(c);
+  const r = await reportes.reporteDeVentas(c.env.DB, q);
   const pesos = (v: unknown) => (typeof v === 'number' ? v / 100 : v);
+  const conCosto = (f: any) => ({ unidades: f.unidades, vendido: pesos(f.ventas_centavos), costo: pesos(f.costo_centavos), ganancia: pesos(f.con_costo_centavos - f.costo_centavos), prendas_sin_costo: f.sin_costo });
   const tablas: Record<string, Record<string, unknown>[]> = {
-    dias: r.porDia.map((f: any) => ({ dia: f.dia, pedidos: f.pedidos, ventas: pesos(f.ventas_centavos) })),
-    meses: r.porMes.map((f: any) => ({ mes: f.mes, pedidos: f.pedidos, ventas: pesos(f.ventas_centavos) })),
-    productos: r.productos.map((f: any) => ({ producto: f.producto, unidades: f.unidades, monto_prendas: pesos(f.prendas_centavos) })),
-    pagos: r.pagos.map((f: any) => ({ medio_de_pago: f.clave, pedidos: f.pedidos, ventas: pesos(f.ventas_centavos) })),
-    zonas: r.zonas.map((f: any) => ({ zona: f.clave, pedidos: f.pedidos, ventas: pesos(f.ventas_centavos) })),
-    marcas: r.marcas.map((f: any) => ({ marca: f.clave, unidades: f.unidades, monto_prendas: pesos(f.prendas_centavos) })),
+    dias: r.porDia.map((f: any) => ({ dia: f.dia, ventas: f.ventas, local: pesos(f.local_centavos), online: pesos(f.online_centavos), vendido: pesos(f.local_centavos + f.online_centavos) })),
+    productos: r.productos.map((f: any) => ({ producto: f.producto, ...conCosto(f) })),
+    pagos: r.pagos.map((f: any) => ({ medio_de_pago: f.clave, ventas: f.ventas, vendido: pesos(f.ventas_centavos) })),
+    zonas: r.zonas.map((f: any) => ({ zona: f.clave, ventas: f.ventas, vendido: pesos(f.ventas_centavos) })),
+    marcas: r.marcas.map((f: any) => ({ marca: f.clave, ...conCosto(f) })),
   };
   const tabla = c.req.query('tabla') ?? 'dias';
   if (!tablas[tabla]) throw new ErrorApp(400, 'Esa tabla no existe.');
-  return csv(c, `ventas-${tabla}-${desde}-a-${hasta}`, tablas[tabla]);
+  return csv(c, `ventas-${tabla}-${q.desde}-a-${q.hasta}`, tablas[tabla]);
 }
 export const listarCarritos = async (c: C) => c.json(await carritos.listarCarritos(c.env.DB));
 export const marcarCarrito = async (c: C) => c.json(await carritos.marcarCarrito(c.env.DB, idDe(c), (await cuerpo(c, v.EstadoCarrito)).estado));
 export const listarClientas = async (c: C) => c.json(await reportes.listarClientas(c.env.DB));
+export const comprasDeClienta = async (c: C) => c.json(await reportes.comprasDeClienta(c.env.DB, Number(c.req.query('id')) || 0, c.req.query('telefono') ?? ''));
+export const nuevaClienta = async (c: C) => c.json(await crearClienta(c.env.DB, await cuerpo(c, v.NuevaClienta)), 201);
 export const exportarClientas = async (c: C) => csv(c, 'clientas', await reportes.listarClientas(c.env.DB));
 
 // ───────────── Plantillas de email ─────────────
@@ -220,13 +228,20 @@ export async function restaurarPlantilla(c: C) {
   return c.json({ ok: true });
 }
 // Cómo queda con datos de ejemplo (para la vista previa mientras se escribe).
-function armarEjemplo(tipo: string, d: { asunto: string; texto: string }) {
+// Con una prenda publicada de ejemplo y, en la vista previa, la foto pedida al mismo sitio del panel (sitio = '').
+async function armarEjemplo(c: C, tipo: string, d: { asunto: string; texto: string }, sitio: string) {
   const valores = plantillas.valoresDeEjemplo();
-  const ejemplo = [{ cantidad: 1, nombre_producto: 'Vestido Lino', talle: 'M', color: 'Crema' }];
-  const conPrendas = tipo.startsWith('pedido_') || tipo === 'pago_aprobado' || tipo === 'listo_para_retirar';
-  return { asunto: plantillas.asuntoCon(d.asunto, valores), html: envolverEmail(plantillas.htmlDe(d.texto, valores), conPrendas ? ejemplo : null), texto: plantillas.textoCon(d.texto, valores) };
+  const asunto = plantillas.asuntoCon(d.asunto, valores);
+  const cuerpoHtml = plantillas.htmlDe(d.texto, valores);
+  const texto = plantillas.textoCon(d.texto, valores);
+  if (plantillas.PLANTILLAS[tipo].esMensaje) return { asunto, html: emailSimple(cuerpoHtml), texto };
+  const prenda = await c.env.DB.prepare(
+    "SELECT p.nombre, i.clave FROM producto p JOIN imagen i ON i.producto_id = p.id WHERE p.estado = 'publicado' ORDER BY p.id, i.orden, i.id LIMIT 1",
+  ).first<{ nombre: string; clave: string }>();
+  const ejemplo = [{ cantidad: 1, nombre_producto: prenda?.nombre ?? 'Vestido Lino', talle: 'M', color: 'Verde', foto: prenda?.clave }];
+  return { asunto, html: envolverEmail(asunto, cuerpoHtml, ejemplo, sitio, c.env.SITE_URL), texto };
 }
-export const vistaPreviaPlantilla = async (c: C) => c.json(armarEjemplo(tipoDePlantilla(c), await cuerpo(c, v.TextoPlantilla)));
+export const vistaPreviaPlantilla = async (c: C) => c.json(await armarEjemplo(c, tipoDePlantilla(c), await cuerpo(c, v.TextoPlantilla), ''));
 // «Enviarme una prueba»: a la casilla de quien está en el panel (gasta 1 de los emails del día).
 export async function probarPlantilla(c: C) {
   const tipo = tipoDePlantilla(c);
@@ -234,7 +249,7 @@ export async function probarPlantilla(c: C) {
   if (!c.env.RESEND_API_KEY) throw new ErrorApp(503, 'Los emails todavía no están configurados (falta la clave de Resend).');
   const admin = await c.env.DB.prepare('SELECT email FROM admin WHERE id = ?').bind(c.var.adminId).first<{ email: string }>();
   if (!admin) throw new ErrorApp(401, 'No autorizado.');
-  const email = armarEjemplo(tipo, await cuerpo(c, v.TextoPlantilla));
+  const email = await armarEjemplo(c, tipo, await cuerpo(c, v.TextoPlantilla), c.env.SITE_URL);
   const { error } = await new Resend(c.env.RESEND_API_KEY).emails.send({ from: c.env.EMAIL_FROM, to: admin.email, subject: `[Prueba] ${email.asunto}`, html: email.html });
   if (error) throw new ErrorApp(502, `No se pudo enviar la prueba: ${error.message}`);
   return c.json({ enviadoA: admin.email });

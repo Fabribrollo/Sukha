@@ -1,8 +1,8 @@
-// Modal para agregar productos a una colección: selección múltiple, buscador, filtros y orden.
+// Modal para elegir las prendas de una colección: selección múltiple, buscador, filtros y orden. Las que ya están van tildadas y primero.
 // Todos los productos ya vienen en la página; acá solo se ocultan, se ordenan y se cuentan los elegidos.
 // El formulario del modal se envía como siempre (POST), con un `productoId` por cada producto tildado.
 
-const ventana = document.querySelector<HTMLDialogElement>('#agregar-productos');
+const ventana = document.querySelector<HTMLDialogElement>('#elegir-prendas');
 
 if (ventana) {
   const q = <T extends HTMLElement>(selector: string) => ventana.querySelector<T>(selector)!;
@@ -16,13 +16,12 @@ if (ventana) {
   const visibles = q<HTMLElement>('[data-visibles]');
   const vacio = q<HTMLElement>('[data-vacio]');
   const contador = q<HTMLElement>('[data-seleccionados]');
-  const confirmar = q<HTMLButtonElement>('[data-confirmar]');
   const casilla = (li: HTMLElement) => li.querySelector<HTMLInputElement>('input[type=checkbox]')!;
 
   const normal = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
   const num = (li: HTMLElement, clave: string) => Number(li.dataset[clave]);
   const comparadores: Record<string, (a: HTMLElement, b: HTMLElement) => number> = {
-    nuevos: (a, b) => num(a, 'posicion') - num(b, 'posicion'),
+    nuevos: (a, b) => Number(dentro.has(num(b, 'id'))) - Number(dentro.has(num(a, 'id'))) || num(a, 'posicion') - num(b, 'posicion'),
     az: (a, b) => a.dataset.nombre!.localeCompare(b.dataset.nombre!, 'es'),
     za: (a, b) => b.dataset.nombre!.localeCompare(a.dataset.nombre!, 'es'),
     precio_asc: (a, b) => num(a, 'precio') - num(b, 'precio'),
@@ -34,9 +33,7 @@ if (ventana) {
   const verVisibles = () => items.filter((li) => !li.hidden);
   const contar = () => {
     const elegidos = items.filter((li) => casilla(li).checked).length;
-    contador.textContent = elegidos === 0 ? 'Ninguno seleccionado' : elegidos === 1 ? '1 producto seleccionado' : `${elegidos} productos seleccionados`;
-    confirmar.disabled = elegidos === 0;
-    confirmar.querySelector('span')!.textContent = elegidos === 0 ? 'Agregar' : elegidos === 1 ? 'Agregar 1 producto' : `Agregar ${elegidos} productos`;
+    contador.textContent = elegidos === 0 ? 'Ninguna elegida' : elegidos === 1 ? '1 elegida' : `${elegidos} elegidas`;
     // El tilde de "todos" refleja solo lo que se ve; queda a medias si hay algunos.
     const ver = verVisibles();
     const marcados = ver.filter((li) => casilla(li).checked).length;
@@ -48,12 +45,12 @@ if (ventana) {
   const aplicar = () => {
     const texto = normal(buscar.value);
     for (const li of items) {
-      li.hidden = dentro.has(num(li, 'id')) || (!!texto && !normal(li.dataset.nombre!).includes(texto)) || (!!categoria.value && li.dataset.categoria !== categoria.value) || (!!estado.value && li.dataset.estado !== estado.value);
+      li.hidden = (!!texto && !normal(li.dataset.nombre!).includes(texto)) || (!!categoria.value && li.dataset.categoria !== categoria.value) || (!!estado.value && li.dataset.estado !== estado.value);
     }
     // Reordenar moviendo los elementos: los tildados se conservan aunque queden ocultos por un filtro.
     for (const li of [...items].sort(comparadores[orden.value])) lista.append(li);
     const ver = verVisibles().length;
-    visibles.textContent = `${ver} ${ver === 1 ? 'producto' : 'productos'}`;
+    visibles.textContent = `${ver} ${ver === 1 ? 'prenda' : 'prendas'}`;
     vacio.hidden = ver > 0;
     lista.hidden = ver === 0;
     contar();
@@ -69,17 +66,17 @@ if (ventana) {
   // Enter en el buscador no debe enviar el formulario.
   buscar.addEventListener('keydown', (e) => e.key === 'Enter' && e.preventDefault());
 
-  for (const boton of document.querySelectorAll<HTMLButtonElement>('[data-agregar]')) {
+  for (const boton of document.querySelectorAll<HTMLButtonElement>('[data-elegir]')) {
     boton.addEventListener('click', () => {
-      const c = JSON.parse(boton.dataset.agregar!) as { id: number; nombre: string; dentro: number[] };
+      const c = JSON.parse(boton.dataset.elegir!) as { id: number; nombre: string; dentro: number[] };
       dentro = new Set(c.dentro);
-      (ventana.querySelector('input[name=coleccionId]') as HTMLInputElement).value = String(c.id);
+      (ventana.querySelector('input[name=id]') as HTMLInputElement).value = String(c.id);
       q('[data-titulo]').textContent = c.nombre;
       buscar.value = '';
       categoria.value = '';
       estado.value = '';
       orden.value = 'nuevos';
-      for (const li of items) casilla(li).checked = false;
+      for (const li of items) casilla(li).checked = dentro.has(num(li, 'id'));
       aplicar();
       lista.scrollTop = 0;
       ventana.showModal();

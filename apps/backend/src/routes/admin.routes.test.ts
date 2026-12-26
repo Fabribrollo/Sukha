@@ -34,3 +34,19 @@ test('la API responde con cabeceras de seguridad y sin CORS', async () => {
   expect(r.headers.get('x-frame-options')).toBe('DENY');
   expect(r.headers.get('access-control-allow-origin')).toBeNull();
 });
+
+// Sesión de mentira: la consulta de la sesión devuelve la cuenta con ese rol; cualquier otra consulta falla.
+const conRol = (rol: string | null) => {
+  const consulta = (sql: string) => ({ bind: () => consulta(sql), raw: async () => { if (!sql.includes('"sesion"')) throw new Error('otra consulta'); expect(sql).toMatch(/"activo" = /); return rol ? [[1, rol]] : []; } });
+  return { ...env, DB: { prepare: consulta } } as unknown as Env;
+};
+const pedir = (metodo: string, ruta: string, rol: string | null) =>
+  app.request(`/api/admin${ruta.replace(/:\w+/g, '1')}`, { method: metodo, headers: { cookie: '__Host-sesion=x' } }, conRol(rol));
+const DE_LA_VENDEDORA = (ruta: string) => /^\/(logout|yo|local\/.*)$/.test(ruta);
+
+test.each(rutas.map((r) => [r.method, r.path]))('%s /api/admin%s respeta el rol', async (metodo, ruta) => {
+  const vendedora = (await pedir(metodo, ruta, 'vendedora')).status;
+  if (DE_LA_VENDEDORA(ruta)) expect([401, 403]).not.toContain(vendedora);
+  else expect(vendedora).toBe(403);
+  expect([401, 403]).not.toContain((await pedir(metodo, ruta, 'administrador')).status);
+});

@@ -30,7 +30,7 @@ export const PLANTILLAS: Record<string, Definicion> = {
     cuando: 'Cuando hace un pedido para pagar por transferencia.',
     asunto: 'Recibimos tu pedido {{numero}}',
     texto:
-      'Hola {{nombre}}, recibimos tu pedido {{numero}} por {{total}}.\n\nPara confirmarlo, transferí {{total}} al alias {{alias}} y envianos el comprobante indicando el número de pedido. Te reservamos las prendas por {{horas_reserva}} horas.\n\nPodés seguir tu pedido acá: {{link_seguimiento}}.',
+      'Hola {{nombre}}, recibimos tu pedido {{numero}} por {{total}}.\n\nPara confirmarlo, transferí {{total}} al alias {{alias}} y envianos el comprobante indicando el número de pedido. Te reservamos las prendas por {{horas_reserva}} horas.',
     variables: [...PEDIDO, 'alias', 'horas_reserva'],
   },
   pedido_recibido_mercadopago: {
@@ -38,21 +38,21 @@ export const PLANTILLAS: Record<string, Definicion> = {
     cuando: 'Cuando hace un pedido para pagar con Mercado Pago.',
     asunto: 'Recibimos tu pedido {{numero}}',
     texto:
-      'Hola {{nombre}}, recibimos tu pedido {{numero}} por {{total}}.\n\nSi todavía no pagaste, podés hacerlo desde el seguimiento. Te reservamos las prendas por {{minutos_reserva}} minutos.\n\nPodés seguir tu pedido acá: {{link_seguimiento}}.',
+      'Hola {{nombre}}, recibimos tu pedido {{numero}} por {{total}}.\n\nSi todavía no pagaste, podés hacerlo con el botón de abajo. Te reservamos las prendas por {{minutos_reserva}} minutos.',
     variables: [...PEDIDO, 'minutos_reserva'],
   },
   pago_aprobado: {
     nombre: 'Pago aprobado',
     cuando: 'Cuando se confirma el pago.',
     asunto: 'Pago aprobado: pedido {{numero}}',
-    texto: 'Hola {{nombre}}, confirmamos el pago de tu pedido {{numero}}. Ya lo estamos preparando.\n\nSeguilo acá: {{link_seguimiento}}.',
+    texto: 'Hola {{nombre}}, confirmamos el pago de tu pedido {{numero}}. Ya lo estamos preparando.',
     variables: PEDIDO,
   },
   pedido_enviado: {
     nombre: 'Pedido enviado',
     cuando: 'Cuando pasás el pedido a enviado.',
     asunto: 'Tu pedido {{numero}} está en camino',
-    texto: 'Hola {{nombre}}, despachamos tu pedido {{numero}}.\n\nNúmero de seguimiento del correo: {{numero_seguimiento}}.\n\nMás detalle: {{link_seguimiento}}.',
+    texto: 'Hola {{nombre}}, despachamos tu pedido {{numero}}.\n\nNúmero de seguimiento del correo: {{numero_seguimiento}}.',
     variables: [...PEDIDO, 'numero_seguimiento'],
   },
   listo_para_retirar: {

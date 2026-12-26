@@ -1,16 +1,17 @@
 ---
-// Tarjeta de una categoría: foto, nombre, info, interruptor de visibilidad y botones (editar, ver subcategorías).
-// Los eventos los maneja `scripts/categorias.ts`; el <li> que la contiene lleva `data-id` y `data-oculta`.
-import { ChevronRight, ImageOff, Pencil } from '@lucide/astro';
-import Insignia from './Insignia.astro';
+// Tarjeta de una categoría: la foto (lleva a sus subcategorías), el nombre y el lápiz para editarla. Los eventos los maneja
+// `scripts/categorias.ts`; el <li> que la contiene lleva `data-id` y `data-oculta`.
+import { GripVertical, ImageOff, Pencil } from '@lucide/astro';
 
 interface Props {
-  categoria: { id: number; nombre: string; padreId: number | null; guiaTalles: string | null; activa: number; claveImagen?: string | null; slug?: string; seoTitulo?: string | null; seoDescripcion?: string | null; productos?: number };
+  categoria: { id: number; nombre: string; padreId: number | null; guiaTalles: string | null; activa: number; claveImagen?: string | null; slug?: string; seoTitulo?: string | null; seoDescripcion?: string | null };
   tieneHijas?: boolean;
-  // Cantidad de subcategorías, solo en las principales (en las subcategorías no se muestra el botón de ver subcategorías).
+  // Cantidad de subcategorías, solo en las principales: las subcategorías no tienen otro nivel.
   hijas?: number;
+  // Las suyas y las de sus subcategorías.
+  prendas: number;
 }
-const { categoria: c, tieneHijas = false, hijas } = Astro.props;
+const { categoria: c, tieneHijas = false, hijas, prendas } = Astro.props;
 // La guía puede haberse guardado como texto o como tabla: acá se edita como texto.
 let guia = '';
 if (c.guiaTalles) {
@@ -18,29 +19,17 @@ if (c.guiaTalles) {
 	guia = typeof valor === 'string' ? valor : JSON.stringify(valor, null, 2);
 }
 const datos = JSON.stringify({ slug: c.slug, seoTitulo: c.seoTitulo, seoDescripcion: c.seoDescripcion, id: c.id, nombre: c.nombre, padreId: c.padreId, guia, activa: c.activa === 1, tieneHijas, imagen: c.claveImagen ?? null });
-const productos = c.productos ?? 0;
+const Foto = hijas === undefined ? 'div' : 'a';
 ---
 
-<article class="categoria-fila">
-  <div data-imagen-categoria class="categoria-miniatura">
-    {c.claveImagen ? <img src={`/api/imagenes/${c.claveImagen}/mediano.webp`} alt="" loading="lazy" class="size-full object-cover" /> : <span data-sin-foto class="flex size-full items-center justify-center"><ImageOff class="size-5" aria-hidden="true" /></span>}
-  </div>
-  <div class="min-w-0 flex-1">
-    <h3 class="text-sm font-semibold text-gray-800">{c.nombre}</h3>
-    <p class="mt-1 text-xs text-gray-500">{productos} {productos === 1 ? 'producto' : 'productos'}{hijas ? ` · ${hijas} subcategorías` : ''}</p>
-  </div>
-  {c.activa !== 1 && <Insignia>Oculta</Insignia>}
-  {hijas !== undefined && <a class="categoria-enlace" href={`?padre=${c.id}`} aria-label={`Ver subcategorías de ${c.nombre}`} data-subcategorias><span class="sr-only">Ver subcategorías</span></a>}
-  <div class="categoria-acciones">
-    <button type="button" data-editar={datos} class="btn btn-secundario" aria-label={`Editar ${c.nombre}`}><Pencil class="size-4" aria-hidden="true" />Editar</button>
-    {hijas !== undefined && <ChevronRight class="size-4 text-gray-400" aria-hidden="true" />}
-  </div>
-</article>
-<style>
-.categoria-fila {position:relative;display:flex;align-items:center;gap:16px;padding:18px 20px;}
-.categoria-miniatura {width:56px;height:64px;flex-shrink:0;overflow:hidden;border-radius:8px;background:#f2f4f7;color:#98a2b3;}
-.categoria-visible {display:flex;align-items:center;gap:8px;font-size:13px;color:#475467;cursor:pointer;}
-.categoria-enlace{position:absolute;inset:0;border-radius:8px}.categoria-enlace:hover{background:rgb(70 95 255 / 3%)}.categoria-enlace:focus-visible{outline:2px solid #465fff;outline-offset:-3px}.categoria-acciones button{position:relative;z-index:1}
-.categoria-acciones {display:flex;align-items:center;gap:8px;}
-@media(max-width:640px){.categoria-fila{flex-wrap:wrap;padding:16px;gap:12px}.categoria-acciones{width:100%;padding-top:12px;border-top:1px solid #f2f4f7}.categoria-acciones .btn{flex:1;padding-inline:10px}.categoria-miniatura{width:44px;height:52px}.categoria-visible{font-size:12px}}
-</style>
+<div class="relative">
+	<Foto href={hijas === undefined ? undefined : `?padre=${c.id}`} data-subcategorias={hijas === undefined ? undefined : ''} aria-label={hijas === undefined ? undefined : `Ver subcategorías de ${c.nombre}`} data-imagen-categoria class="flex h-[150px] items-center justify-center overflow-hidden rounded-[18px] bg-gray-100 text-gray-500 group-data-[oculta=true]/item:opacity-45 lg:h-[210px]">
+		{c.claveImagen ? <img src={`/api/imagenes/${c.claveImagen}/mediano.webp`} alt="" loading="lazy" class="size-full object-cover object-[50%_25%]" /> : <span data-sin-foto><ImageOff class="size-7" aria-hidden="true" /></span>}
+	</Foto>
+	<button type="button" data-asa class="absolute top-2.5 left-2.5 flex size-9 cursor-grab touch-none items-center justify-center rounded-[11px] bg-white active:cursor-grabbing" title="Arrastrar para ordenar" aria-label={`Ordenar ${c.nombre}: arrastrá o usá las flechas`}><GripVertical class="size-[19px]" aria-hidden="true" /></button>
+	{c.activa !== 1 && <span class="chip pointer-events-none absolute bottom-2.5 left-2.5 bg-gray-900 text-white">Oculta</span>}
+</div>
+<div class="flex items-center gap-1 pt-2.5">
+	<span class="flex min-w-0 flex-1 flex-col gap-[3px]"><h3 class="truncate text-lg leading-[1.2] font-bold">{c.nombre}</h3><span class="text-sm leading-[1.2] font-medium text-gray-500">{prendas} {prendas === 1 ? 'prenda' : 'prendas'}{hijas ? ` · ${hijas} ${hijas === 1 ? 'subcategoría' : 'subcategorías'}` : ''}</span></span>
+	<button type="button" data-editar={datos} class="flex size-10 flex-none cursor-pointer items-center justify-center rounded-xl bg-gray-100 hover:bg-[#ebe8e2]" title={`Editar ${c.nombre}`} aria-label={`Editar ${c.nombre}`}><Pencil class="size-5" aria-hidden="true" /></button>
+</div>

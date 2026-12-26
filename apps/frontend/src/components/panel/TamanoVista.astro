@@ -1,0 +1,7 @@
+---
+// Compu o celular: el ancho con que se dibuja la vista previa del editor.
+import { Monitor, Smartphone } from '@lucide/astro';
+---
+<div class="flex rounded-xl bg-gray-100 p-1" role="group" aria-label="Tamaño de la vista previa">
+	{([['escritorio', 'Compu', Monitor], ['celular', 'Celular', Smartphone]] as const).map(([ancho, nombre, Icono]) => <button type="button" data-ancho={ancho} aria-pressed="false" title={nombre} aria-label={nombre} class="flex h-9 w-[42px] cursor-pointer items-center justify-center rounded-[9px] aria-pressed:bg-white"><Icono class="size-[19px]" aria-hidden="true" /></button>)}
+</div>

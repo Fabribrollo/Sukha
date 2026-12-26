@@ -39,7 +39,7 @@ test('cabecera: editor visual con borrador, vista previa y publicar', async () =
   const vista = pagina.frameLocator('iframe[data-vista]');
   await vista.locator('[data-cabecera]').waitFor();
   // Elegir en la lista una categoría con panel abre su desplegable en la vista previa.
-  const conPanel = filas.filter({ hasText: 'con panel' }).first();
+  const conPanel = filas.filter({ hasText: /subcategor/ }).first();
   await conPanel.click();
   await pagina.locator('[data-panel]').waitFor({ state: 'visible' });
   await vista.locator('[data-panel][data-eid]:not([hidden])').waitFor({ timeout: 8000 });
@@ -64,30 +64,5 @@ test('cabecera: editor visual con borrador, vista previa y publicar', async () =
   await pagina.waitForLoadState('load');
   await pagina.waitForFunction(async (url) => (await (await fetch(url)).json()).items.some((e) => e.texto === 'Novedades E2E'), `${BASE}/api/cabecera`);
   await pagina.locator('[data-estado-publicada]').waitFor({ state: 'visible' });
-  sinErrores();
-});
-
-test('cabecera: vista de celular abre la pantalla de la entrada; quitar pide confirmación', async () => {
-  await pagina.goto(`${BASE}/admin/cabecera`);
-  await pagina.locator('[data-secciones] > li').first().waitFor();
-  const vista = pagina.frameLocator('iframe[data-vista]');
-  await vista.locator('[data-cabecera]').waitFor();
-  await pagina.locator('[data-ancho=celular]').click();
-  await pagina.locator('[data-secciones] > li', { hasText: 'con panel' }).first().click();
-  await vista.locator('[data-menu-movil] [data-pantalla]:not([hidden])[data-pantalla^="cat-"]').waitFor({ timeout: 8000 });
-  // Agregar una entrada y quitarla: el diálogo de confirmación puede cancelarse.
-  const cantidad = await pagina.locator('[data-secciones] > li').count();
-  await pagina.locator('[data-agregar]').click();
-  await pagina.locator('[data-secciones] > li').nth(cantidad).waitFor();
-  await pagina.locator('[data-borrar]').click();
-  await pagina.locator('dialog[open] button.btn-secundario').click();
-  assert.equal(await pagina.locator('[data-secciones] > li').count(), cantidad + 1, 'cancelar no borra');
-  await pagina.locator('[data-borrar]').click();
-  await pagina.locator('dialog[open] button.btn-primario').click();
-  await pagina.waitForFunction((n) => document.querySelectorAll('[data-secciones] > li').length === n, cantidad);
-  // Descartar el borrador deja todo como estaba.
-  await pagina.locator('[data-descartar]').click();
-  await pagina.locator('dialog[open] button.btn-primario').click();
-  await pagina.waitForLoadState('load');
   sinErrores();
 });

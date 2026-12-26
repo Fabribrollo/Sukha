@@ -5,8 +5,8 @@
   const estilo = document.createElement('style');
   estilo.textContent = `
     [data-eid]{cursor:pointer}
-    [data-eid]:hover{outline:2px dashed #465fff;outline-offset:2px}
-    [data-eid].sel{outline:3px solid #465fff;outline-offset:2px}
+    [data-eid]:hover{outline:2px dashed #9c3d22;outline-offset:2px}
+    [data-eid].sel{outline:3px solid #9c3d22;outline-offset:2px}
     [data-panel][data-eid]:hover,[data-panel][data-eid].sel{outline-offset:-3px}
     [data-menu-movil] [data-eid]{outline-offset:-3px}`;
   document.head.append(estilo);

@@ -8,6 +8,13 @@ export const requiereSesion = createMiddleware<AppEnv>(async (c, next) => {
   const sesion = token ? await sesionVigente(conectar(c.env), token) : null;
   if (!sesion) return c.json({ error: 'No autorizado.' }, 401);
   c.set('adminId', sesion.adminId);
+  c.set('rol', sesion.rol);
+  await next();
+});
+
+// La vendedora solo usa el cobro y la caja: costos, ganancias y todo el resto del panel son del administrador.
+export const soloAdministrador = createMiddleware<AppEnv>(async (c, next) => {
+  if (c.var.rol !== 'administrador') return c.json({ error: 'Tu cuenta no tiene acceso a esta parte.' }, 403);
   await next();
 });
 

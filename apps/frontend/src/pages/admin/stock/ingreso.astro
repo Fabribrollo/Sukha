@@ -1,0 +1,17 @@
+---
+import Panel from '../../../layouts/Panel.astro';
+import { leer } from '../../../lib/api';
+
+export const prerender = false;
+const { marcas } = await leer<{ marcas: { nombre: string }[] }>(Astro.request, '/api/admin/opciones');
+---
+
+<Panel titulo="Llegó mercadería" volver={{ href: '/admin/stock', texto: 'Stock' }} doble>
+	<div data-isla class="flex flex-1 flex-col" data-datos={JSON.stringify({ distribuidores: marcas.map((m) => m.nombre) })}></div>
+</Panel>
+
+<script>
+	import Ingreso from '../../../components/panel/Ingreso';
+	import { montar } from '../../../components/panel/montar';
+	montar(Ingreso);
+</script>

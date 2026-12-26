@@ -1,0 +1,6 @@
+---
+import { Ban, PackagePlus, Pencil, ScanBarcode, ShoppingBag, Undo2 } from '@lucide/astro';
+const { que, class: clase } = Astro.props as { que: string; class: string };
+const Icono = que === 'Venta en el local' ? ScanBarcode : que === 'Venta online' ? ShoppingBag : que.startsWith('Venta') ? Ban : que === 'Devolución' ? Undo2 : que === 'Corrección a mano' ? Pencil : PackagePlus;
+---
+<Icono class:list={['flex-none text-gray-500', clase]} aria-hidden="true" />

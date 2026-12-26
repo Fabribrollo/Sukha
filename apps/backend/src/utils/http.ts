@@ -20,3 +20,6 @@ export function idDe(c: Context<AppEnv>, nombre = 'id') {
 export const ahora = () => new Date().toISOString();
 // Lo mismo, dentro de SQL (mismo formato que las columnas *_en).
 export const AHORA_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+
+// Días de Argentina (UTC−3, sin horario de verano) a los instantes que los encierran.
+export const rango = (desde = '2000-01-01', hasta = '2999-12-31') => [`${desde}T03:00:00.000Z`, new Date(Date.parse(`${hasta}T03:00:00.000Z`) + 86_400_000).toISOString()];

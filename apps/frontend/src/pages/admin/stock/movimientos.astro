@@ -1,0 +1,48 @@
+---
+import { Clock, Download } from '@lucide/astro';
+import Buscador from '../../../components/panel/Buscador.astro';
+import Filtros from '../../../components/panel/Filtros.astro';
+import IconoMovimiento from '../../../components/panel/IconoMovimiento.astro';
+import Paginas from '../../../components/panel/Paginas.astro';
+import Periodo from '../../../components/panel/Periodo.astro';
+import Prenda from '../../../components/panel/Prenda.astro';
+import Vacio from '../../../components/panel/Vacio.astro';
+import Panel from '../../../layouts/Panel.astro';
+import { leer } from '../../../lib/api';
+import { detalle } from '../../../lib/cobro';
+import { dia, hora } from '../../../lib/panel';
+import { periodoDe } from '../../../lib/periodo';
+
+export const prerender = false;
+const VER = [['', 'Todos'], ['local', 'Local'], ['online', 'Online'], ['llego', 'Llegó'], ['mano', 'A mano']] as const;
+const u = Astro.url.searchParams;
+const p = periodoDe(u, '7d');
+const q = (u.get('q') ?? '').trim().slice(0, 80);
+const ver = VER.find(([v]) => v === u.get('ver'))?.[0] ?? '';
+const pagina = Math.max(1, Number(u.get('pagina')) || 1);
+const filtro = new URLSearchParams({ desde: p.desde, hasta: p.hasta, q, ver });
+const { movimientos, hayMas } = await leer(Astro.request, `/api/admin/stock/movimientos?${filtro}&pagina=${pagina}`);
+const fechas: Record<string, string> = p.periodo === 'fechas' ? { desde: p.desde, hasta: p.hasta } : { periodo: p.periodo };
+---
+
+<Panel titulo="Movimientos" volver={{ href: '/admin/stock', texto: 'Stock' }}>
+	<a slot="acciones" href={`/api/admin/stock/movimientos.csv?${filtro}`} download class="btn btn-secundario"><Download class="size-[18px]" aria-hidden="true" />Exportar</a>
+	<Periodo {...p} conservar={{ q, ver }} />
+	<Buscador texto="Buscá una prenda" q={q} conservar={{ ver, ...fechas }} />
+	<Filtros etiqueta="Qué movimientos ver" ver={ver} opciones={VER} />
+	{movimientos.length === 0 ? <Vacio texto="Sin movimientos en estas fechas"><Clock aria-hidden="true" /></Vacio> : (
+		<div class="flex flex-col" style="--columnas:110px minmax(0,1fr) 190px 130px 70px;--alto:76px">
+			<div class="lista-cabeza"><span>Cuándo</span><span>Prenda</span><span>Qué pasó</span><span>Quién</span><span class="text-right">Cantidad</span></div>
+			{movimientos.map((m: any) => (
+				<div class="lista-fila">
+					<span class="flex flex-col gap-[3px] leading-[1.2] max-md:flex-row max-md:gap-2"><span class="font-bold">{dia(m.fecha)}</span><span class="text-sm font-medium text-gray-500">{hora(m.fecha)}</span></span>
+					<Prenda clave={m.foto} nombre={m.nombre} detalle={detalle(m)} tamano="h-[54px] w-11" />
+					<span class="flex items-center gap-2.5 leading-[1.2] font-semibold"><IconoMovimiento que={m.que} class="size-[19px]" /><span class="flex min-w-0 flex-col gap-0.5">{m.que}{m.nota && m.nota !== 'Stock inicial' && <span class="text-sm font-medium text-gray-500">{m.nota}</span>}</span></span>
+					<span class="truncate font-medium text-gray-500">{m.quien}</span>
+					<span class:list={['text-right text-[19px] leading-[1.2] font-extrabold whitespace-nowrap max-md:ml-auto', m.cantidad > 0 && 'text-success-600']}>{m.cantidad > 0 ? '+' : '−'} {Math.abs(m.cantidad)}</span>
+				</div>
+			))}
+		</div>
+	)}
+	<Paginas pagina={pagina} hayMas={hayMas} />
+</Panel>
