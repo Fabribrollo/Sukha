@@ -52,6 +52,8 @@ const ProductoDeLote = z.object({
   materialIds: z.array(id).max(10).optional(),
   coleccionIds: z.array(id).max(20).optional(),
   precioCentavos: centavos.positive(),
+  precioCostoCentavos: centavos.nullish(),
+  enTienda: z.boolean().optional(),
   pesoGramos: z.number().int().positive().nullish(),
   variantes: z.array(VarianteDeLote).min(1).max(40),
 });
@@ -75,6 +77,10 @@ export const EdicionProducto = z.object({
   precioOfertaCentavos: centavos.positive().nullable().optional(),
   pesoGramos: z.number().int().positive().nullable().optional(),
   destacado: booleano.optional(),
+  // false = se vende solo en el local, no aparece en la web.
+  enTienda: booleano.optional(),
+  // Solo del panel: lo que costó la prenda, para calcular ganancias.
+  precioCostoCentavos: centavos.nullable().optional(),
   coleccionIds: z.array(id).max(20).optional(),
   estado: z.enum(['borrador', 'publicado', 'oculto']).optional(),
   ...seo,
@@ -97,7 +103,8 @@ export const NuevaVariante = z.object({
   sku: texto(40).optional(),
   stock: z.number().int().nonnegative().default(0),
 });
-export const EdicionVariante = z.object({ sku: texto(40).optional(), activa: booleano.optional() });
+// Sin `sku`: el código ya puede estar impreso en la etiqueta de la prenda.
+export const EdicionVariante = z.object({ activa: booleano.optional() });
 
 // carga y venta_local van en positivo (unidades que entran o que se vendieron en el local);
 // ajuste lleva signo: -1 corrige de más, +1 corrige de menos.
@@ -109,8 +116,22 @@ export const MovimientoStock = z
   })
   .refine((m) => m.tipo === 'ajuste' || m.cantidad > 0, { path: ['cantidad'], message: 'tiene que ser positiva' });
 
+// Varios productos elegidos en la lista: venderlos también en la tienda online o dejarlos solo en el local.
+export const VenderEnTienda = z.object({ ids: z.array(id).min(1).max(500), enTienda: z.boolean() });
+
+// La tabla color × talle de la ficha. Solo viaja lo que cambió.
+const stock = z.number().int().min(0).max(99_999);
+export const TablaVariantes = z.object({
+  celdas: z
+    .array(z.object({ talleId: id.nullable(), colorId: id.nullable(), stock, antes: stock }))
+    .max(300)
+    .refine((l) => new Set(l.map((c) => `${c.talleId}|${c.colorId}`)).size === l.length, 'hay una combinación repetida'),
+  quitar: z.array(id).max(300),
+});
+
 export const OrdenImagenes = z.object({ ids: z.array(id).min(1).max(50) });
 // Se acepta un producto o varios a la vez (el panel agrega de a muchos).
+export const PrendasDeColeccion = z.object({ productoIds: z.array(id).max(5000) });
 export const ProductosDeColeccion = z.object({ productoIds: z.array(id).min(1).max(500) });
 
 export const EdicionImagen = z.object({

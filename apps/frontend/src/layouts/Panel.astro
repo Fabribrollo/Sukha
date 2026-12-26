@@ -1,175 +1,134 @@
 ---
 import '../styles/panel.css';
-import {
-  ChartColumn,
-  CircleAlert,
-  CircleCheck,
-  FileText,
-  FolderTree,
-  LayoutPanelTop,
-  Sparkles,
-  LayoutDashboard,
-  LogOut,
-  Mail,
-  Menu,
-  Palette,
-  Settings,
-  Shirt,
-  Signpost,
-  ShoppingBag,
-  ShoppingCart,
-  Store,
-  Tag,
-  TicketPercent,
-  TriangleAlert,
-  Truck,
-  Undo2,
-  Users,
-  X,
-} from '@lucide/astro';
+import { ArrowLeft, CircleAlert, CircleCheck, House, LayoutGrid, LogOut, Shirt, ShoppingBag, TriangleAlert } from '@lucide/astro';
+import { estaEn, gruposPara } from '../lib/menu-panel';
 
 interface Props {
   titulo: string;
   error?: string;
   // Mensaje en ámbar: algo salió bien, pero distinto a lo que se pidió.
   aviso?: string;
-  // Enlace "volver" que se muestra arriba del título, en las páginas de detalle.
+  // Flecha para volver, al lado del título, en las páginas de detalle.
   volver?: { href: string; texto: string };
-  // Pantalla de trabajo que aprovecha todo el ancho (editor de portada).
+  // Pantalla de trabajo a todo el alto y sin título (Cobrar): acomoda todo la propia página.
+  libre?: boolean;
+  // El título va y el resto lo acomoda la página (dos columnas armadas con componentes/panel/comun.tsx).
+  doble?: boolean;
+  // Ancho de la hoja derecha (slot «hoja»), en píxeles.
+  hoja?: number;
+  // Ficha: en el celular va sin barra de abajo ni título (la página pone su botón fijo) y las dos columnas son una sola lista, que
+  // cada parte ordena con max-lg:order-*.
+  ficha?: boolean;
+  // Lo usaban los editores para ocupar todo el ancho; ahora lo ocupan todas.
   ancho?: boolean;
 }
-const { titulo, error, aviso, volver, ancho } = Astro.props;
+const { titulo, error, aviso, volver, libre, doble, ficha, hoja = 440 } = Astro.props;
 // Después de guardar, las páginas redirigen a sí mismas con ?ok para mostrar la confirmación.
 const guardado = Astro.url.searchParams.has('ok');
-
-const grupos = [
-  {
-    nombre: 'Día a día',
-    items: [
-      ['/admin', 'Inicio', LayoutDashboard],
-      ['/admin/pedidos', 'Ventas', ShoppingBag],
-      ['/admin/carritos', 'Carritos abandonados', ShoppingCart],
-      ['/admin/solicitudes', 'Post-venta', Undo2],
-      ['/admin/clientas', 'Clientas', Users],
-      ['/admin/reportes', 'Reportes', ChartColumn],
-    ],
-  },
-  {
-    nombre: 'Catálogo',
-    items: [
-      ['/admin/productos', 'Productos', Shirt],
-      ['/admin/categorias', 'Categorías', FolderTree],
-      ['/admin/colecciones', 'Colecciones', Sparkles],
-      ['/admin/opciones', 'Talles y colores', Palette],
-    ],
-  },
-  {
-    nombre: 'Tienda',
-    items: [
-      ['/admin/portada', 'Editar página', LayoutPanelTop],
-      ['/admin/promociones', 'Promociones y cupones', Tag],
-      ['/admin/envios', 'Envíos', Truck],
-      ['/admin/emails', 'Emails', Mail],
-      ['/admin/textos', 'Textos y legales', FileText],
-      ['/admin/redirecciones', 'Redirecciones', Signpost],
-    ],
-  },
-] as const;
 const ruta = Astro.url.pathname.replace(/\/$/, '') || '/admin';
-const actual = (href: string) => (href === '/admin' ? ruta === '/admin' : (ruta.startsWith(href) || (href === '/admin/promociones' && ruta === '/admin/cupones') || (href === '/admin/portada' && ruta === '/admin/cabecera')));
 const admin = Astro.locals.admin;
+const dueno = admin.rol === 'administrador';
+const grupos = gruposPara(admin.rol);
+const conHoja = Astro.slots.has('hoja');
+// Con «secciones», las pestañas del grupo (Productos, Stock, Etiquetas…) van en lugar del título.
+const conSecciones = Astro.slots.has('secciones');
+
+const abajo = [
+  { href: '/admin', nombre: 'Inicio', icono: House, actual: ruta === '/admin' },
+  { href: '/admin/pedidos', nombre: 'Ventas', icono: ShoppingBag, actual: estaEn(ruta, { href: '/admin/pedidos', tambien: ['/admin/solicitudes'] }) },
+  { href: '/admin/productos', nombre: 'Productos', icono: Shirt, actual: estaEn(ruta, { href: '/admin/productos', tambien: ['/admin/stock', '/admin/etiquetas', '/admin/categorias', '/admin/colecciones', '/admin/opciones'] }) },
+  { href: '/admin/mas', nombre: 'Más', icono: LayoutGrid },
+].map((e, i, todas) => (i === 3 ? { ...e, actual: !todas.some((x) => x.actual) } : e));
+const deAbajo = dueno ? abajo : grupos[0].items.map((e) => ({ ...e, actual: estaEn(ruta, e) }));
 ---
 
 <html lang="es-AR">
 	<head>
 		<meta charset="utf-8" />
-		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 		<meta name="robots" content="noindex" />
 		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400..800&display=swap" />
 		<title>{titulo} · Panel Sukhä</title>
 		{/* Cambio de pantalla instantáneo (Chrome y Edge): al apoyar el mouse o el dedo en un link del panel, el navegador arma
 		    esa página por detrás; al tocarlo, aparece al instante. Se dejan afuera las descargas (/api) y el cierre de sesión. */}
 		<script type="speculationrules" is:inline set:html={JSON.stringify({ prerender: [{ where: { and: [{ href_matches: ['/admin', '/admin/*'] }, { not: { href_matches: '/admin/login' } }, { not: { selector_matches: '[target], [download]' } }] }, eagerness: 'moderate' }] })} />
 	</head>
-	<body>
-		<!-- En el celular el menú se abre y se cierra con esta casilla, sin JavaScript. -->
-		<input type="checkbox" id="menu" class="peer sr-only" aria-label="Abrir o cerrar el menú" />
+	<body style={ficha && '--barra-celular:0px'}>
+		<nav aria-label="Principal" class="no-imprimir fixed inset-y-0 left-0 z-40 hidden w-64 flex-col overflow-y-auto bg-gray-900 px-3 pt-5 pb-4 lg:flex">
+			<a href={dueno ? '/admin' : '/admin/cobrar'} class="pl-3 text-xl leading-[1.3] font-bold tracking-[0.18em] text-white">SUKHÄ</a>
+			{dueno ? <a href="/admin" aria-current={ruta === '/admin' ? 'page' : undefined} class="menu-item mt-5"><House class="size-5 flex-none" aria-hidden="true" />Inicio</a> : null}
+			{grupos.map((g) => (
+				<>
+					<span class="px-3 pt-4 pb-1.5 text-[13px] leading-[1.3] font-semibold text-[#b3aca0]">{g.nombre}</span>
+					{g.items.map((e) => (
+						<a href={e.href} aria-current={estaEn(ruta, e) ? 'page' : undefined} class="menu-item">
+							<e.icono class="size-5 flex-none" aria-hidden="true" />
+							<span class="flex-1 whitespace-nowrap">{e.nombre}</span>
+							{e.numero && admin[e.numero] ? <span class="menu-numero">{admin[e.numero]}</span> : null}
+						</a>
+					))}
+				</>
+			))}
+			<span class="flex-1"></span>
+			<form method="post" action="/admin/login" class="flex items-center gap-2.5 pt-4 pl-3 text-[15px] font-semibold text-[#e6e1d8]">
+				<span class="min-w-0 flex-1 truncate" title={admin.email}>{admin.nombre}</span>
+				<input type="hidden" name="accion" value="salir" />
+				<button class="flex size-11 cursor-pointer items-center justify-center rounded-xl bg-[#34312c] hover:bg-[#46423b]" title="Cerrar sesión" aria-label="Cerrar sesión"><LogOut class="size-[19px]" aria-hidden="true" /></button>
+			</form>
+		</nav>
 
-		<aside class="fixed inset-y-0 left-0 z-40 flex w-[280px] -translate-x-full flex-col border-r border-gray-200 bg-white transition-transform duration-200 peer-checked:translate-x-0 lg:translate-x-0">
-			<div class="flex h-16 shrink-0 items-center justify-between px-6">
-				<a href="/admin" class="text-theme-xl font-semibold tracking-[0.2em] text-gray-900">SUKHÄ</a>
-				<label for="menu" class="btn-icono lg:hidden" title="Cerrar menú"><X class="size-5" aria-hidden="true" /></label>
-			</div>
-			<nav class="flex-1 overflow-y-auto px-4 pb-6" aria-label="Secciones del panel">
-				{grupos.map((g) => (
-					<div class="mt-5">
-						<h3 class="text-theme-xs mb-2 px-3 font-medium tracking-wide text-gray-400 uppercase">{g.nombre}</h3>
-						<ul class="flex flex-col gap-1">
-							{g.items.map(([href, nombre, Icono]) => (
-								<li>
-									<a href={href} aria-current={actual(href) ? 'page' : undefined} class:list={['menu-item', actual(href) ? 'menu-item-active' : 'menu-item-inactive']}>
-										<Icono class:list={['size-5 shrink-0', actual(href) ? 'text-brand-500' : 'text-gray-500']} aria-hidden="true" />
-										{nombre}
-									</a>
-								</li>
-							))}
-						</ul>
-					</div>
-				))}
-			</nav>
-			<!-- Configuración va abajo, apartada del resto, para no tocarla sin querer. -->
-			<div class="shrink-0 border-t border-gray-200 p-4">
-				<a href="/admin/configuracion" aria-current={actual('/admin/configuracion') ? 'page' : undefined} class:list={['menu-item', actual('/admin/configuracion') ? 'menu-item-active' : 'menu-item-inactive']}>
-					<Settings class:list={['size-5 shrink-0', actual('/admin/configuracion') ? 'text-brand-500' : 'text-gray-500']} aria-hidden="true" />
-					Configuración
-				</a>
-			</div>
-		</aside>
-		<label for="menu" class="fixed inset-0 z-30 hidden bg-gray-900/50 peer-checked:block lg:hidden" aria-hidden="true"></label>
-
-		<div class="lg:pl-[280px]">
-			<header class="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-gray-200 bg-white px-4 sm:px-6">
-				<label for="menu" class="btn-icono ring-1 ring-gray-200 lg:hidden" title="Abrir menú"><Menu class="size-5" aria-hidden="true" /></label>
-				<div class="min-w-0 flex-1"></div>
-				<a href="/" target="_blank" rel="noopener" class="btn-icono" title="Ver la tienda" aria-label="Ver la tienda"><Store class="size-5" aria-hidden="true" /></a>
-				<span class="bg-brand-50 text-brand-600 flex size-9 items-center justify-center rounded-full text-sm font-semibold" title={admin?.email}>{admin?.nombre?.[0]?.toUpperCase() ?? '?'}</span>
-				<span class="hidden text-sm font-medium text-gray-700 sm:block">{admin?.nombre}</span>
-				<form method="post" action="/admin/login">
-					<input type="hidden" name="accion" value="salir" />
-					<button class="btn-icono" title="Cerrar sesión" aria-label="Cerrar sesión"><LogOut class="size-5" aria-hidden="true" /></button>
-				</form>
-			</header>
-
-			<main class:list={['mx-auto space-y-5 p-4 sm:p-6', ancho ? 'max-w-none' : 'max-w-6xl']}>
-				<div>
-					{volver && <a href={volver.href} class="hover:text-brand-500 text-theme-sm mb-1 inline-block text-gray-500">← {volver.texto}</a>}
-					<div class="flex flex-wrap items-center justify-between gap-3">
-						<h1 class="text-title-xs font-semibold text-gray-800">{titulo}</h1>
-						<div class="flex flex-wrap items-center gap-2"><slot name="acciones" /></div>
-					</div>
+		<main class="flex min-h-dvh flex-col pb-[var(--barra-celular)] lg:pl-64">
+			{conSecciones && (
+				<header class="flex flex-none items-center gap-2.5 border-b border-gray-300 max-lg:flex-col max-lg:items-stretch max-lg:gap-0 lg:h-[77px] lg:px-8">
+					<slot name="secciones" />
+					<div class="relative z-2 flex flex-wrap items-center gap-2.5 max-lg:px-4 max-lg:py-4 max-lg:empty:hidden"><slot name="acciones" /></div>
+				</header>
+			)}
+			{!libre && !conSecciones && (
+				<header class:list={['flex min-h-15 flex-none flex-wrap items-center gap-2.5 px-4 pt-4 lg:min-h-[66px] lg:px-8 lg:pt-[22px]', ficha && 'max-lg:min-h-14 max-lg:pt-3']}>
+					{volver && <a href={volver.href} title={volver.texto} aria-label={`Volver a ${volver.texto}`} class="mr-1.5 flex size-11 flex-none items-center justify-center rounded-xl bg-gray-100 hover:bg-[#ebe8e2]"><ArrowLeft class="size-[21px]" aria-hidden="true" /></a>}
+					<h1 class:list={[ficha && 'max-lg:sr-only', 'flex-1 text-[32px] leading-[1.1] font-extrabold tracking-[-0.02em] lg:text-[30px]']}>{titulo}</h1>
+					<div class:list={['flex flex-wrap items-center gap-2.5', ficha ? 'max-lg:flex-1 max-lg:justify-between' : 'relative z-2']}><slot name="acciones" /></div>
+				</header>
+			)}
+			{/* Cobrar arma sus avisos adentro; en las demás van debajo del título. */}
+			{!libre && (error || aviso) && (
+				<div class="px-4 pt-4 lg:px-8">
+					{error ? (
+						<p class="bg-error-50 text-error-600 flex items-center gap-3 rounded-2xl p-4 font-semibold" role="alert"><CircleAlert class="size-5 flex-none" aria-hidden="true" />{error}</p>
+					) : (
+						<p class="bg-warning-50 text-warning-600 flex items-center gap-3 rounded-2xl p-4 font-semibold" role="status"><TriangleAlert class="size-5 flex-none" aria-hidden="true" />{aviso}</p>
+					)}
 				</div>
+			)}
+			{!error && !aviso && guardado && (
+				<div class="aviso-flotante shadow-theme-lg fixed bottom-[calc(var(--barra-celular)+20px)] left-1/2 z-50 flex items-center gap-2 rounded-xl bg-gray-900 px-4 py-3 text-white" role="status">
+					<CircleCheck class="size-5 flex-none" aria-hidden="true" />
+					<p class="text-sm font-bold">Guardado</p>
+				</div>
+			)}
+			{libre || doble ? <slot /> : conHoja ? (
+				<div class:list={['flex flex-1 max-lg:flex-col lg:gap-7', ficha && 'max-lg:gap-4 max-lg:px-4 max-lg:pt-4 max-lg:pb-28']}>
+					<div class:list={['flex min-w-0 flex-1 flex-col gap-[18px] px-4 pt-4 pb-4 max-lg:flex-none lg:pt-5 lg:pr-0 lg:pb-7 lg:pl-8', ficha && 'max-lg:contents']}><slot /></div>
+					{/* La hoja sube hasta el borde de arriba, por detrás de los botones del título. */}
+					<aside class:list={['hoja px-4 pb-7 lg:w-(--hoja) lg:p-0', ficha && 'max-lg:contents', conSecciones ? 'lg:-mt-[77px]' : 'lg:-mt-[66px]', Astro.slots.has('acciones') && (conSecciones ? 'lg:[&>.hoja-fija]:pt-[97px]' : 'lg:[&>.hoja-fija]:pt-[86px]')]} style={`--hoja:${hoja}px`}>
+						<div class:list={['hoja-fija flex flex-col gap-4 lg:pt-7 lg:pr-8 lg:pb-7 lg:pl-7', ficha && 'max-lg:contents']}><slot name="hoja" /></div>
+					</aside>
+				</div>
+			) : (
+				<div class="flex flex-1 flex-col gap-4 px-4 pt-4 pb-7 lg:gap-5 lg:px-8 lg:pt-5"><slot /></div>
+			)}
+		</main>
 
-				{error && (
-					<div class="border-error-500 bg-error-50 flex items-start gap-3 rounded-xl border p-4" role="alert">
-						<CircleAlert class="text-error-500 size-5 shrink-0" aria-hidden="true" />
-						<p class="text-sm text-gray-800">{error}</p>
-					</div>
-				)}
-				{aviso && (
-					<div class="border-warning-500 bg-warning-50 flex items-start gap-3 rounded-xl border p-4" role="status">
-						<TriangleAlert class="text-warning-500 size-5 shrink-0" aria-hidden="true" />
-						<p class="text-sm text-gray-800">{aviso}</p>
-					</div>
-				)}
-				{!error && !aviso && guardado && (
-					<div class="aviso-flotante border-success-500 shadow-theme-lg fixed bottom-5 left-1/2 z-50 flex items-center gap-2 rounded-xl border bg-white px-4 py-3" role="status">
-						<CircleCheck class="text-success-500 size-5 shrink-0" aria-hidden="true" />
-						<p class="text-sm font-medium text-gray-800">Guardado</p>
-					</div>
-				)}
-
-				<slot />
-			</main>
-		</div>
+		{!ficha && <nav aria-label="Principal, celular" class="no-imprimir fixed inset-x-0 bottom-0 z-40 flex border-t border-gray-300 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden">
+			{deAbajo.map((e) => (
+				<a href={e.href} aria-current={e.actual ? 'page' : undefined} class="group flex min-h-[68px] flex-1 flex-col items-center justify-center gap-1 text-center text-xs font-medium text-gray-500 aria-[current=page]:font-bold aria-[current=page]:text-gray-900">
+					<span class="flex h-[30px] w-14 items-center justify-center rounded-[15px] group-aria-[current=page]:bg-[#f0eeea]"><e.icono class="size-[22px]" aria-hidden="true" /></span>{e.nombre}
+				</a>
+			))}
+		</nav>}
 	</body>
 </html>

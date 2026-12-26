@@ -52,7 +52,7 @@ for (const boton of form.querySelectorAll<HTMLButtonElement>('[data-variable]'))
   });
 }
 
-form.querySelector('[data-probar]')?.addEventListener('click', async (e) => {
+document.querySelector('[data-probar]')?.addEventListener('click', async (e) => {
   const boton = e.currentTarget as HTMLButtonElement;
   boton.disabled = true;
   try {
@@ -65,14 +65,8 @@ form.querySelector('[data-probar]')?.addEventListener('click', async (e) => {
   }
 });
 
-// Vista en compu o celular.
-for (const boton of document.querySelectorAll<HTMLButtonElement>('[data-ancho]')) {
-  boton.addEventListener('click', () => {
-    for (const b of document.querySelectorAll('[data-ancho]')) b.setAttribute('aria-pressed', String(b === boton));
-    const marco = document.querySelector<HTMLElement>('[data-marco]');
-    if (marco) marco.style.width = boton.dataset.ancho!;
-  });
-}
+// En el celular la lista es un desplegable.
+document.querySelector<HTMLSelectElement>('[data-ir]')?.addEventListener('change', (e) => location.assign(`?t=${(e.currentTarget as HTMLSelectElement).value}`));
 
 form.addEventListener('submit', () => (sucio = false));
 addEventListener('beforeunload', (e) => sucio && e.preventDefault());

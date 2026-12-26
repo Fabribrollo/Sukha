@@ -1,0 +1,8 @@
+---
+// Medio de pago del local con su ícono. Un pago dividido llega como «Efectivo + QR».
+import { Banknote, CreditCard, Landmark, QrCode } from '@lucide/astro';
+const { nombre = '', gris = false } = Astro.props as { nombre?: string | null; gris?: boolean };
+const n = nombre ?? '';
+const Icono = n.startsWith('Efectivo') ? Banknote : n.startsWith('Transferencia') ? Landmark : n.startsWith('QR') || n.startsWith('Mercado') ? QrCode : CreditCard;
+---
+<span class:list={['flex items-center gap-2 text-[15px] leading-[1.2] font-medium', gris && 'text-gray-500']}>{n ? <><Icono class="size-[18px] flex-none text-gray-500" aria-hidden="true" />{n}</> : 'Sin pago'}</span>

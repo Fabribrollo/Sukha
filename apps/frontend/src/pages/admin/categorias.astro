@@ -1,13 +1,10 @@
 ---
 import CatalogoNav from "../../components/panel/CatalogoNav.astro";
-import { ChevronLeft, FolderTree, ImagePlus, Plus, Save, Trash2, X } from '@lucide/astro';
+import { ArrowLeft, ChevronLeft, ImagePlus, Plus, Save, Trash2, X } from '@lucide/astro';
 import SeoCampos from '../../components/panel/SeoCampos.astro';
 import Campo from '../../components/panel/Campo.astro';
 import FilaCategoria from '../../components/panel/FilaCategoria.astro';
 import Interruptor from '../../components/panel/Interruptor.astro';
-import Tarjeta from '../../components/panel/Tarjeta.astro';
-import Vacio from '../../components/panel/Vacio.astro';
-import VistaBoton from '../../components/panel/VistaBoton.astro';
 import Panel from '../../layouts/Panel.astro';
 import { api, leer } from '../../lib/api';
 import { entero, errorDe, marcado, txt } from '../../lib/panel';
@@ -24,7 +21,8 @@ if (Astro.request.method === 'POST') {
   const padreForm = f.has('padreId') ? { padreId: entero(f, 'padreId') ?? null } : {};
   const datos = { nombre: txt(f, 'nombre'), guiaTalles: txt(f, 'guiaTalles'), ...padreForm, ...(id ? { activa: marcado(f, 'activa'), slug: txt(f, 'slug'), seoTitulo: txt(f, 'seoTitulo'), seoDescripcion: txt(f, 'seoDescripcion') } : {}) };
   const r = id ? await api(Astro.request, `/api/admin/categorias/${id}`, datos, 'PATCH') : await api(Astro.request, '/api/admin/categorias', datos);
-  if (r.ok) return Astro.redirect(`${Astro.url.pathname}${Astro.url.search}${Astro.url.search ? '&' : '?'}ok`, 303);
+  const padreActual = Number(Astro.url.searchParams.get('padre'));
+  if (r.ok) return Astro.redirect(`${Astro.url.pathname}?${padreActual ? `padre=${padreActual}&` : ''}ok`, 303);
   altaFallida = !id;
   error = await errorDe(r);
 }
@@ -38,30 +36,23 @@ const lista = padre ? subcategorias(padre.id) : principales;
 ---
 
 <Panel titulo="Categorías" error={error}>
-	<CatalogoNav actual="categorias" detalle="Organizá tus prendas por tipo." />
-	<div class="max-w-6xl" data-vista="categorias">
-		<Tarjeta titulo={padre ? padre.nombre : 'Categorías'} alRas>
-			<FolderTree slot="icono" class="size-5 text-gray-400" aria-hidden="true" />
-			<p slot="acciones" data-estado-categorias role="status" class="text-theme-xs text-gray-500"></p>
-			<VistaBoton slot="acciones" />
-			<button slot="acciones" type="button" data-alta="alta-categoria" class="btn btn-primario"><Plus class="size-4" aria-hidden="true" />{padre ? 'Nueva subcategoría' : 'Nueva categoría'}</button>
-			{padre && (
-				<nav aria-label="Ubicación" class="text-theme-sm flex items-center gap-1.5 border-b border-gray-100 px-5 py-3 text-gray-500 sm:px-6">
-					<a href="/admin/categorias" class="inline-flex items-center gap-1 hover:text-gray-800"><ChevronLeft class="size-4" aria-hidden="true" />Categorías</a>
-					<span aria-hidden="true">/</span><span class="font-medium text-gray-800">{padre.nombre}</span>
-				</nav>
-			)}
-			{lista.length === 0 && <Vacio texto={padre ? 'Esta categoría todavía no tiene subcategorías.' : 'Ropa, accesorios…'}><FolderTree aria-hidden="true" /></Vacio>}
-			<div class="px-5 pt-4"><label class="sr-only" for="buscar-catalogo">Buscar categorías</label><input id="buscar-catalogo" type="search" class="campo" placeholder="Buscar categorías…" data-buscar-catalogo /><p data-sin-resultados hidden class="py-3 text-sm text-gray-500">No hay coincidencias.</p></div>
-			<ul class="lista-categorias divide-y divide-gray-100 mt-4">
-				{lista.map((c) => (
-					<li data-id={c.id} data-oculta={String(c.activa !== 1)} class="group/item bg-white">
-						<FilaCategoria categoria={c} tieneHijas={subcategorias(c.id).length > 0} hijas={padre ? undefined : subcategorias(c.id).length} />
-					</li>
-				))}
-			</ul>
-		</Tarjeta>
-	</div>
+	<CatalogoNav slot="secciones" actual="categorias" />
+	<button slot="acciones" type="button" data-alta="alta-categoria" class="btn btn-primario"><Plus class="size-[18px]" aria-hidden="true" />{padre ? 'Nueva subcategoría' : 'Nueva categoría'}</button>
+	{padre && (
+		<div class="flex items-center gap-3">
+			<a href="/admin/categorias" title="Categorías" aria-label="Volver a Categorías" class="flex size-11 flex-none items-center justify-center rounded-xl bg-gray-100 hover:bg-[#ebe8e2]"><ArrowLeft class="size-[21px]" aria-hidden="true" /></a>
+			<h2 class="text-[22px] leading-[1.2] font-bold">{padre.nombre}</h2>
+		</div>
+	)}
+	<p data-estado-categorias role="status" class="text-sm font-medium text-gray-500 empty:hidden"></p>
+	<ul data-orden-categorias class="grid grid-cols-2 gap-x-3 gap-y-5 md:grid-cols-3 lg:gap-x-5 lg:gap-y-[26px] xl:grid-cols-4">
+		{lista.map((c) => (
+			<li data-id={c.id} data-oculta={String(c.activa !== 1)} class="group/item min-w-0 bg-white">
+				<FilaCategoria categoria={c} tieneHijas={subcategorias(c.id).length > 0} hijas={padre ? undefined : subcategorias(c.id).length} prendas={[c, ...subcategorias(c.id)].reduce((n, x) => n + (x.productos ?? 0), 0)} />
+			</li>
+		))}
+		<li data-fijo><button type="button" data-alta="alta-categoria" class="flex h-[150px] w-full cursor-pointer flex-col items-center justify-center gap-2.5 rounded-[18px] bg-gray-100 text-base font-bold hover:bg-[#ebe8e2] lg:h-[210px]"><Plus class="size-7" aria-hidden="true" />Agregar</button></li>
+	</ul>
 
 	<dialog id="alta-categoria" data-abrir={altaFallida ? '' : undefined} class="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl p-0 backdrop:bg-gray-900/50" aria-labelledby="alta-categoria-titulo">
 		<form method="post" class="space-y-4 p-5 sm:p-6">
@@ -140,16 +131,3 @@ const lista = padre ? subcategorias(padre.id) : principales;
 </Panel>
 <script src="../../scripts/categorias.ts"></script>
 <script src="../../scripts/alta.ts"></script>
-<script src="../../scripts/vista.ts"></script>
-
-<script>
-const buscar = document.querySelector<HTMLInputElement>('[data-buscar-catalogo]');
-const filas = [...document.querySelectorAll<HTMLElement>('li[data-id]')];
-const normal = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-buscar?.addEventListener('input', () => {
- const q = normal(buscar.value.trim());
- filas.forEach((fila) => { fila.hidden = !normal(fila.querySelector('h3')?.textContent ?? '').includes(q); });
- const vacio = document.querySelector<HTMLElement>('[data-sin-resultados]');
- if (vacio) vacio.hidden = filas.some((f) => !f.hidden);
-});
-</script>

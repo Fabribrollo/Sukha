@@ -68,12 +68,15 @@ export async function itemsDeCarrito(d1: D1Database, codigo: string) {
   return { lineas, faltan: items.length - lineas.length };
 }
 
+// Un carrito recién dejado todavía puede terminar en compra.
+export const CARRITO_VISIBLE = `actualizado_en <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${ESPERA_MINUTOS} minutes')`;
+
 // Lista del panel: los de más de 60 minutos y menos de 30 días, con las prendas y si todavía hay stock.
 export async function listarCarritos(d1: D1Database) {
   const { results } = await d1
     .prepare(
       `SELECT id, codigo, email, nombre, telefono, items, total_centavos, estado, actualizado_en, contactado_en FROM carrito_abandonado
-        WHERE actualizado_en <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${ESPERA_MINUTOS} minutes') ORDER BY actualizado_en DESC LIMIT 300`,
+        WHERE ${CARRITO_VISIBLE} ORDER BY actualizado_en DESC LIMIT 300`,
     )
     .all<{ id: number; codigo: string; email: string; nombre: string | null; telefono: string | null; items: string; total_centavos: number; estado: string; actualizado_en: string; contactado_en: string | null }>();
   const ids = [...new Set(results.flatMap((c) => (JSON.parse(c.items) as Item[]).map((i) => i.varianteId)))];

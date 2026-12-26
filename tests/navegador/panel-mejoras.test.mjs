@@ -49,6 +49,7 @@ test('rango de fechas: promociones guarda desde y hasta con un solo campo', asyn
 
 test('textos: una variable se edita desde su lápiz y vuelve a su valor', async () => {
   await pagina.goto(`${BASE}/admin/textos`);
+  await pagina.locator('[data-alta="datos"]').click();
   const fila = pagina.locator('li:has([data-variable="{{horas_reserva}}"])');
   const original = await fila.locator('[data-var-form] input').inputValue();
   await fila.locator('[data-var-editar]').click();
@@ -84,49 +85,7 @@ test('portada: un texto cambia al instante en la vista previa, antes de guardars
   pagina.errores.length = 0; // el aborto del guardado queda como error de red, no del código
 });
 
-test('producto: tarjetas en orden de trabajo, un solo guardado y fotos por «Color del producto»', async () => {
-  const c = await cookie();
-  const categoriaId = (await api('GET', '/admin/categorias', undefined, c)).json[0].id;
-  const r = await api('POST', '/admin/productos', { nombre: `E2E Orden ${Date.now().toString(36)}`, categoriaId, precioCentavos: 1850000 }, c);
-  assert.equal(r.status, 201, r.texto);
-  try {
-    await pagina.goto(`${BASE}/admin/productos/${r.json.id}`);
-    const titulos = await pagina.locator('main h2').allInnerTexts();
-    const orden = ['Información', 'Fotos', 'Precio y envío', 'Talles, colores y stock', 'Organización', 'Buscadores y redes'];
-    const posiciones = orden.map((t) => titulos.findIndex((x) => x.trim() === t));
-    assert.ok(posiciones.every((p) => p >= 0), `faltan tarjetas: ${titulos}`);
-    // En el celular el orden de lectura es el de trabajo; en pantalla grande Organización va en su columna.
-    assert.equal(await pagina.getByText('Variante de la foto').count(), 0);
-    assert.ok(await pagina.getByText('Color del producto').count() >= 1);
-    // Un campo de cada tarjeta marca cambios en la misma barra de guardado.
-    for (const campo of ['nombre', 'precio', 'pesoGramos']) {
-      await pagina.locator(`input[name=${campo}]`).fill('7');
-      await pagina.locator('[data-barra-guardado]').waitFor();
-      await pagina.locator('[data-barra-guardado] button', { hasText: 'Descartar' }).click();
-      await pagina.waitForLoadState('load');
-    }
-    sinErrores();
-  } finally {
-    await api('DELETE', `/admin/productos/${r.json.id}`, undefined, c);
-  }
-});
-
-test('configuración: la cantidad de cuotas se habilita con el interruptor y comparte fila', async () => {
-  await pagina.goto(`${BASE}/admin/configuracion#pagos`);
-  await pagina.locator('[data-panel="pagos"]').waitFor();
-  const cantidad = pagina.locator('input[name=cuotas_cantidad]');
-  const interruptor = pagina.locator('input[name=cuotas_sin_interes]');
-  const antes = await interruptor.isChecked();
-  assert.equal(await cantidad.isDisabled(), !antes);
-  await interruptor.evaluate((i) => i.closest('label').click());
-  assert.equal(await cantidad.isDisabled(), antes);
-  const a = await interruptor.evaluate((i) => i.closest('label').getBoundingClientRect().top);
-  const b = await cantidad.evaluate((i) => i.getBoundingClientRect().top);
-  assert.ok(Math.abs(a - b) < 60, 'el interruptor y la cantidad van en la misma fila');
-  sinErrores();
-});
-
-test('recorte de fotos de producto: proporción fija 4:3, sin elegir otra', async () => {
+test('recorte de fotos de producto: proporción fija 3:4, sin elegir otra', async () => {
   const c = await cookie();
   const categoriaId = (await api('GET', '/admin/categorias', undefined, c)).json[0].id;
   const r = await api('POST', '/admin/productos', { nombre: `E2E Recorte ${Date.now().toString(36)}`, categoriaId, precioCentavos: 1850000 }, c);
@@ -138,7 +97,7 @@ test('recorte de fotos de producto: proporción fija 4:3, sin elegir otra', asyn
     await ventana.locator('.cropper-container').waitFor();
     assert.equal(await ventana.getByRole('button', { name: 'Libre' }).count(), 0, 'no se elige otra proporción');
     const caja = await ventana.locator('.cropper-crop-box').boundingBox();
-    assert.ok(Math.abs(caja.width / caja.height - 4 / 3) < 0.05, `la caja de recorte es 4:3 (${caja.width}×${caja.height})`);
+    assert.ok(Math.abs(caja.width / caja.height - 3 / 4) < 0.05, `la caja de recorte es 3:4 (${caja.width}×${caja.height})`);
     await ventana.getByRole('button', { name: 'Cancelar' }).click();
   } finally {
     await api('DELETE', `/admin/productos/${r.json.id}`, undefined, c);
@@ -154,34 +113,19 @@ test('hero «Moda real»: se arma desde el editor y se ve en la portada (local: 
   try {
     // En la tienda: título, los looks y los enlaces de categoría de la franja.
     await pagina.goto(`${BASE}/?vista-previa=1`);
-    const hero = pagina.locator('section.hero');
+    const hero = pagina.locator('section:has(> .hero)');
     await hero.waitFor();
     assert.equal(await hero.locator('h1').innerText(), 'MODA REAL');
     assert.equal(await hero.locator('.hero-pista .hero-slide').count(), 5, '3 looks y los 2 repetidos del final');
     assert.ok(await hero.locator('.hero-franja a', { hasText: 'Vestidos' }).count() >= 1);
     // En el editor: el formulario del hero con sus tres looks.
     await pagina.goto(`${BASE}/admin/portada`);
-    await pagina.locator('[data-secciones] li', { hasText: 'Hero Moda real' }).click();
+    await pagina.locator('[data-secciones] li', { hasText: 'Foto principal' }).click();
     await pagina.locator('[data-campos] [data-lk="2"][data-lf="categoria"]').waitFor();
     assert.equal(await pagina.locator('[data-campos] input[type=file][data-lf=foto]').count(), 3);
   } finally {
     await api('DELETE', '/admin/portada/borrador', undefined, c);
   }
-});
-
-test('colecciones: se borra con un segundo toque y sus productos siguen', async () => {
-  const c = await cookie();
-  const nombre = `E2E Colección ${Date.now().toString(36)}`;
-  const r = await api('POST', '/admin/colecciones', { nombre }, c);
-  assert.equal(r.status, 201, r.texto);
-  await pagina.goto(`${BASE}/admin/colecciones?abierta=${r.json.id}`);
-  const zona = pagina.locator(`#coleccion-${r.json.id}`);
-  await zona.locator('summary', { hasText: 'Borrar colección' }).click();
-  await zona.getByRole('button', { name: '¿Borrar?' }).click();
-  await pagina.waitForURL(/\?ok$/);
-  const lista = (await api('GET', '/admin/colecciones', undefined, c)).json;
-  assert.ok(!lista.some((x) => x.id === r.json.id), 'la colección ya no está');
-  sinErrores();
 });
 
 test('categorías: una vacía se borra; con productos avisa y no se borra', async () => {

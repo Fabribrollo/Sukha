@@ -1,15 +1,14 @@
 ---
-import CatalogoNav from "../../../components/panel/CatalogoNav.astro";
-import { ImageOff, Pencil, Plus, Download, Rows3, Search, Shirt, Trash2, X } from '@lucide/astro';
-import Cantidad from '../../../components/panel/Cantidad.astro';
+import { Ellipsis, ExternalLink, Globe, Pencil, Plus, Printer, Shirt, SlidersHorizontal, Store, Table2, Trash2, X } from '@lucide/astro';
+import Buscador from '../../../components/panel/Buscador.astro';
+import CatalogoNav from '../../../components/panel/CatalogoNav.astro';
 import DatosProducto from '../../../components/panel/DatosProducto.astro';
-import Insignia from '../../../components/panel/Insignia.astro';
-import Tarjeta from '../../../components/panel/Tarjeta.astro';
+import Filtros from '../../../components/panel/Filtros.astro';
 import Vacio from '../../../components/panel/Vacio.astro';
 import VistaBoton from '../../../components/panel/VistaBoton.astro';
 import Panel from '../../../layouts/Panel.astro';
 import { api, leer } from '../../../lib/api';
-import { ESTADOS_PRODUCTO, centavos, errorDe, entero, foto, marcado, pesos, txt } from '../../../lib/panel';
+import { centavos, errorDe, entero, foto, marcado, pesos, txt } from '../../../lib/panel';
 
 export const prerender = false;
 
@@ -21,6 +20,10 @@ if (Astro.request.method === 'POST') {
     const r = await api(Astro.request, `/api/admin/productos/${f.get('id')}`, undefined, 'DELETE');
     // Un producto con ventas no se borra: el backend lo oculta y avisa.
     if (r.ok) return Astro.redirect(`/admin/productos?${((await r.json()) as any).resultado === 'oculto' ? 'oculto' : 'ok'}`, 303);
+    error = await errorDe(r);
+  } else if (f.get('accion') === 'tienda' || f.get('accion') === 'local') {
+    const r = await api(Astro.request, '/api/admin/productos', { ids: f.getAll('elegido').map(Number), enTienda: f.get('accion') === 'tienda' }, 'PATCH');
+    if (r.ok) { const s = new URLSearchParams(Astro.url.searchParams); s.set('ok', ''); return Astro.redirect(`/admin/productos?${s}`, 303); }
     error = await errorDe(r);
   } else {
     const precio = centavos(f, 'precio');
@@ -48,14 +51,13 @@ if (Astro.request.method === 'POST') {
   }
 }
 
-const estado = Astro.url.searchParams.get('estado') ?? '';
-const q = Astro.url.searchParams.get('q') ?? '';
-const marca = Astro.url.searchParams.get('marca') ?? '';
-const categoria = Astro.url.searchParams.get('categoria') ?? '';
-const consulta = new URLSearchParams({ ...(estado && { estado }), ...(q && { q }), ...(marca && { marca }), ...(categoria && { categoria }) });
-const [conteos, productos, categorias, opciones, colecciones, sugeridos] = await Promise.all([
-  leer<Record<string, number>>(Astro.request, '/api/admin/productos/conteos'),
-  leer<any[]>(Astro.request, `/api/admin/productos?${consulta}`),
+const u = Astro.url.searchParams;
+const q = (u.get('q') ?? '').trim();
+const marca = u.get('marca') ?? '';
+const categoria = u.get('categoria') ?? '';
+const [encontrados, configuracion, categorias, opciones, colecciones, sugeridos] = await Promise.all([
+  leer<any[]>(Astro.request, `/api/admin/productos?${new URLSearchParams({ ...(q && { q }), ...(marca && { marca }), ...(categoria && { categoria }) })}`),
+  leer<{ stock_bajo_umbral: number }>(Astro.request, '/api/admin/configuracion'),
   leer<any[]>(Astro.request, '/api/admin/categorias'),
   leer<{ marcas: { id: number; nombre: string }[]; materiales: any[] }>(Astro.request, '/api/admin/opciones'),
   leer<any[]>(Astro.request, '/api/admin/colecciones'),
@@ -64,132 +66,113 @@ const [conteos, productos, categorias, opciones, colecciones, sugeridos] = await
 const { marcas } = opciones;
 const principales = categorias.filter((c) => !c.padreId);
 const hijasDe = (id: number) => categorias.filter((c) => c.padreId === id);
-const enlaceEstado = (valor: string) => {
-  const filtros = new URLSearchParams(consulta);
-  if (valor) filtros.set('estado', valor); else filtros.delete('estado');
-  return `/admin/productos?${filtros}`;
+// Los ocultos están archivados: no cuentan en ningún filtro y se ven aparte.
+const FILTROS: Record<string, (p: any) => boolean> = {
+  '': (p) => p.estado !== 'oculto',
+  agotados: (p) => p.estado !== 'oculto' && p.stock === 0,
+  pocos: (p) => p.estado !== 'oculto' && p.stock > 0 && p.stock <= configuracion.stock_bajo_umbral,
+  local: (p) => p.estado !== 'oculto' && !p.enTienda,
+  borradores: (p) => p.estado === 'borrador',
+  ocultos: (p) => p.estado === 'oculto',
 };
-const color: Record<string, any> = { publicado: 'verde', borrador: 'ambar', oculto: 'gris' };
-const pestana = (activa: boolean) => ['rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap transition', activa ? 'bg-white text-gray-900 shadow-theme-xs' : 'text-gray-500 hover:text-gray-700'];
+const ver = u.get('ver') && FILTROS[u.get('ver')!] ? u.get('ver')! : '';
+const cuantos = (v: string) => encontrados.filter(FILTROS[v]).length;
+const productos = encontrados.filter(FILTROS[ver]);
+const filtros = [['', 'Todos'], ['agotados', 'Agotados'], ['pocos', 'Quedan pocos'], ['local', 'Solo en el local'], ['borradores', 'Borradores'], ...(ver === 'ocultos' || cuantos('ocultos') ? [['ocultos', 'Ocultos']] : [])].map(([v, n]) => [v, n, cuantos(v)] as const);
+const pocos = (n: number) => n > 0 && n <= configuracion.stock_bajo_umbral;
+const queda = (n: number) => (n === 1 ? 'Queda 1' : `Quedan ${n}`);
 ---
 
-<Panel titulo="Productos" error={error} aviso={Astro.url.searchParams.has('oculto') ? 'Ese producto ya tuvo ventas, así que no se puede borrar: quedó oculto de la tienda.' : undefined}>
-	<CatalogoNav actual="productos" detalle="Precios, fotos y stock de tus prendas." />
-	<a slot="acciones" href="/api/admin/productos/exportar" download class="btn btn-secundario"><Download class="size-4" aria-hidden="true" />Exportar stock</a>
-	<a slot="acciones" href="/admin/productos/carga-rapida" class="btn btn-secundario"><Rows3 class="size-4" aria-hidden="true" />Carga rápida</a>
-	<button slot="acciones" type="button" data-alta="alta-producto" class="btn btn-primario"><Plus class="size-4" aria-hidden="true" />Nuevo producto</button>
+<Panel titulo="Productos" error={error} aviso={u.has('oculto') ? 'Ese producto ya tuvo ventas, así que no se puede borrar: quedó oculto.' : undefined}>
+	<CatalogoNav slot="secciones" actual="productos" />
+	<a slot="acciones" href="/admin/productos/carga-rapida" class="btn btn-secundario"><Table2 class="size-[18px]" aria-hidden="true" />Carga rápida</a>
+	<button slot="acciones" type="button" data-alta="alta-producto" class="btn btn-primario"><Plus class="size-[18px]" aria-hidden="true" />Nuevo producto</button>
 
-	<div data-vista="productos" class="space-y-5">
-	<div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-		<nav class="flex gap-1 overflow-x-auto rounded-xl bg-gray-100 p-1" aria-label="Filtrar por estado">
-			<a href={enlaceEstado('')} aria-current={!estado ? 'page' : undefined} class:list={pestana(!estado)}>Todos<Cantidad n={Object.values(conteos).reduce((a, b) => a + b, 0)} /></a>
-			{Object.entries(ESTADOS_PRODUCTO).map(([valor, nombre]) => (
-				<a href={enlaceEstado(valor)} aria-current={estado === valor ? 'page' : undefined} class:list={pestana(estado === valor)}>{nombre}<Cantidad n={conteos[valor]} /></a>
-			))}
-		</nav>
-		<form method="get" data-filtros class="flex flex-col gap-2 sm:flex-row lg:w-auto" role="search">
-			{estado && <input type="hidden" name="estado" value={estado} />}
-			<select name="categoria" aria-label="Filtrar por categoría" class="campo sm:w-52">
-				<option value="">Todas las categorías</option>
-				{principales.map((p) => (
-					<optgroup label={p.nombre}>
-						<option value={p.id} selected={String(p.id) === categoria}>{hijasDe(p.id).length ? `Todo ${p.nombre}` : p.nombre}</option>
-						{hijasDe(p.id).map((h) => <option value={h.id} selected={String(h.id) === categoria}>{h.nombre}</option>)}
-					</optgroup>
-				))}
-			</select>
-			{marcas.length > 0 && (
-				<select name="marca" aria-label="Filtrar por marca o distribuidor" class="campo sm:w-52">
-					<option value="">Todas las marcas</option>
-					{marcas.map((m) => <option value={m.id} selected={String(m.id) === marca}>{m.nombre}</option>)}
-				</select>
-			)}
-			<span class="relative sm:w-72">
-				<Search class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-gray-400" aria-hidden="true" />
-				<input type="search" name="q" value={q} placeholder="Buscar producto" aria-label="Buscar producto" class="campo pl-10" />
-			</span>
-		</form>
-		<VistaBoton />
-	</div>
+	<div data-vista="productos" class="flex flex-col gap-4">
+		<div class="flex flex-wrap items-center gap-2.5">
+			<Buscador texto="Nombre o código" q={q} conservar={{ ver, marca, categoria }} class="min-w-0 flex-1" />
+			<details data-menu>
+				<summary class="btn btn-secundario max-sm:size-11 max-sm:p-0" aria-label="Filtrar por categoría y marca"><SlidersHorizontal class="size-[18px]" aria-hidden="true" /><span class="max-sm:hidden">Categoría y marca</span>{(categoria || marca) && <span class="bg-brand-500 size-2 rounded-full"></span>}</summary>
+				<form method="get" data-filtros class="flex w-[300px] flex-col gap-3">
+					{q && <input type="hidden" name="q" value={q} />}{ver && <input type="hidden" name="ver" value={ver} />}
+					<label class="etiqueta mb-0">Categoría
+						<select name="categoria" class="campo mt-1.5">
+							<option value="">Todas</option>
+							{principales.map((p) => (
+								<optgroup label={p.nombre}>
+									<option value={p.id} selected={String(p.id) === categoria}>{hijasDe(p.id).length ? `Todo ${p.nombre}` : p.nombre}</option>
+									{hijasDe(p.id).map((h) => <option value={h.id} selected={String(h.id) === categoria}>{h.nombre}</option>)}
+								</optgroup>
+							))}
+						</select>
+					</label>
+					<label class="etiqueta mb-0">Marca o distribuidor
+						<select name="marca" class="campo mt-1.5">
+							<option value="">Todas</option>
+							{marcas.map((m) => <option value={m.id} selected={String(m.id) === marca}>{m.nombre}</option>)}
+						</select>
+					</label>
+					{(categoria || marca) && <a href={`/admin/productos?${new URLSearchParams({ ...(q && { q }), ...(ver && { ver }) })}`} class="btn btn-secundario">Quitar filtros</a>}
+				</form>
+			</details>
+			<VistaBoton />
+		</div>
+		<Filtros etiqueta="Filtrar productos" ver={ver} opciones={filtros} />
 
-	<Tarjeta alRas>
 		{productos.length === 0 ? <Vacio texto="No hay productos con este filtro"><Shirt aria-hidden="true" /></Vacio> : (
-			<div data-vista-panel="lista" class="overflow-x-auto">
-				<table class="tabla-tarjetas min-w-full">
-					<thead class="border-b border-gray-100"><tr><th class="th">Producto</th><th class="th">Estado</th><th class="th num">Precio</th><th class="th num">Stock</th><th class="th"><span class="sr-only">Acciones</span></th></tr></thead>
-					<tbody class="divide-y divide-gray-100">
-						{productos.map((p) => (
-							<tr class="hover:bg-gray-50">
-								<td class="td">
-									<a href={`/admin/productos/${p.id}`} class="flex items-center gap-3">
-										{p.foto
-											? <img class="size-12 shrink-0 rounded-lg object-cover" src={foto(p.foto)} alt="" loading="lazy" />
-											: <span class="flex size-12 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-400"><ImageOff class="size-5" aria-label="Sin foto" /></span>}
-										<span><span class="hover:text-brand-500 font-medium text-gray-800">{p.nombre}</span><br /><span class="text-theme-xs text-gray-500">{[p.categoria, p.marca].filter(Boolean).join(' · ')}</span></span>
-									</a>
-								</td>
-								<td class="td"><Insignia color={color[p.estado]}>{ESTADOS_PRODUCTO[p.estado]}</Insignia></td>
-								<td class="td num">
-									{p.precioOfertaCentavos
-										? <><span class="font-medium text-gray-800">{pesos(p.precioOfertaCentavos)}</span><br /><s class="text-theme-xs text-gray-400">{pesos(p.precioCentavos)}</s></>
-										: <span class="font-medium text-gray-800">{pesos(p.precioCentavos)}</span>}
-								</td>
-								<td class="td num">{p.stock === 0 ? <Insignia color="rojo">Sin stock</Insignia> : <span class="font-medium text-gray-800">{p.stock}</span>}</td>
-								<td class="td">
-									<span class="flex items-center justify-end gap-1">
-										<a href={`/admin/productos/${p.id}`} class="btn-icono" title="Editar" aria-label={`Editar ${p.nombre}`}><Pencil class="size-5" aria-hidden="true" /></a>
-										{/* Borrar pide confirmación: el tacho abre un segundo botón, sin ventanas emergentes. */}
-										<details class="group flex items-center">
-											<summary class="btn-icono hover:bg-error-50 hover:text-error-600 group-open:hidden" title="Borrar" aria-label={`Borrar ${p.nombre}`}><Trash2 class="size-5" aria-hidden="true" /></summary>
-											<form method="post">
-												<input type="hidden" name="accion" value="borrar" /><input type="hidden" name="id" value={p.id} />
-												<button type="button" data-cancelar-borrado class="btn btn-secundario">Cancelar</button><button class="btn btn-peligro px-3 py-2"><Trash2 class="size-4" aria-hidden="true" />¿Borrar?</button>
-											</form>
-										</details>
-									</span>
-								</td>
-							</tr>
-						))}
-					</tbody>
-				</table>
-			</div>
-			<ul data-vista-panel="grilla" hidden class="grilla-productos">
+			<Fragment>
+			<div data-vista-panel="lista" class="flex flex-col" style="--columnas:24px minmax(0,1fr) 140px 110px 120px 120px 44px;--alto:77px">
+				<div class="lista-cabeza"><input type="checkbox" data-elegir-todos aria-label="Elegir todos" class="casilla" /><span>Prenda</span><span>Categoría</span><span>Tienda online</span><span>Stock</span><span class="text-right">Precio</span><span></span></div>
 				{productos.map((p) => (
-					<li class="flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white">
-						<a href={`/admin/productos/${p.id}`} class="relative block aspect-[3/4] bg-gray-100" aria-label={`Editar ${p.nombre}`}>
-							{p.foto
-								? <img class="size-full object-cover" src={foto(p.foto)} alt="" loading="lazy" />
-								: <span class="flex size-full items-center justify-center text-gray-400"><ImageOff class="size-8" aria-label="Sin foto" /></span>}
-							<span class="absolute top-2 left-2"><Insignia color={color[p.estado]}>{ESTADOS_PRODUCTO[p.estado]}</Insignia></span>
+					<div class="lista-fila">
+						<input type="checkbox" form="elegidos" name="elegido" value={p.id} aria-label={`Elegir ${p.nombre}`} class="casilla" />
+						<a href={`/admin/productos/${p.id}`} class="flex min-w-0 items-center gap-3.5 max-md:basis-[calc(100%-110px)]">
+							{p.foto ? <img src={foto(p.foto)} alt="" loading="lazy" class="foto-prenda h-16 w-[52px] rounded-[10px]" /> : <span class="foto-prenda h-16 w-[52px] rounded-[10px]"></span>}
+							<span class="flex min-w-0 flex-col items-start gap-1"><span class="text-base leading-[1.2] font-bold">{p.nombre}</span>{p.estado === 'borrador' && ver !== 'borradores' && <span class="chip bg-gray-100 text-gray-500">Borrador</span>}</span>
 						</a>
-						<div class="flex flex-1 flex-col gap-1 p-3">
-							<a href={`/admin/productos/${p.id}`} class="hover:text-brand-500 text-sm font-medium text-gray-800">{p.nombre}</a>
-							<span class="text-theme-xs text-gray-500">{[p.categoria, p.marca].filter(Boolean).join(' · ')}</span>
-							<div class="mt-auto flex items-center justify-between gap-2 pt-2">
-								<span class="text-sm tabular-nums">
-									{p.precioOfertaCentavos
-										? <><span class="font-medium text-gray-800">{pesos(p.precioOfertaCentavos)}</span> <s class="text-theme-xs text-gray-400">{pesos(p.precioCentavos)}</s></>
-										: <span class="font-medium text-gray-800">{pesos(p.precioCentavos)}</span>}
-								</span>
-								{p.stock === 0 ? <Insignia color="rojo">Sin stock</Insignia> : <span class="text-theme-xs text-gray-500">Stock {p.stock}</span>}
-							</div>
-						</div>
-						<div class="flex items-center justify-end gap-1 border-t border-gray-100 px-2 py-1.5">
-							<a href={`/admin/productos/${p.id}`} class="btn-icono" title="Editar" aria-label={`Editar ${p.nombre}`}><Pencil class="size-5" aria-hidden="true" /></a>
-							<details class="group flex items-center">
-								<summary class="btn-icono hover:bg-error-50 hover:text-error-600 group-open:hidden" title="Borrar" aria-label={`Borrar ${p.nombre}`}><Trash2 class="size-5" aria-hidden="true" /></summary>
-								<form method="post">
+						<span class="truncate text-[15px] font-medium text-gray-500 max-md:hidden">{p.categoria}</span>
+						<span class="text-[15px] font-medium text-gray-500 max-md:order-2 max-md:pl-[34px]">{p.enTienda ? <span title="Se vende en la tienda online"><Globe class="size-[19px] text-gray-900" aria-hidden="true" /><span class="sr-only">Se vende en la tienda online</span></span> : 'Solo local'}</span>
+						<span class="text-[15px] font-semibold max-md:order-2">{p.stock === 0 ? <span class="chip bg-error-50 text-error-600">Agotado</span> : pocos(p.stock) ? <span class="chip bg-warning-50 text-warning-600">{queda(p.stock)}</span> : p.stock}</span>
+						<span class="flex flex-col items-end text-right whitespace-nowrap max-md:order-2 max-md:ml-auto">{p.precioOfertaCentavos && <s class="text-sm font-medium text-gray-500">{pesos(p.precioCentavos)}</s>}<span class="text-[17px] leading-[1.2] font-extrabold">{pesos(p.precioOfertaCentavos ?? p.precioCentavos)}</span></span>
+						<details data-menu>
+							<summary class="flex size-10 cursor-pointer items-center justify-center rounded-xl bg-gray-100 text-gray-500 hover:bg-[#ebe8e2]" title="Más acciones" aria-label={`Más acciones de ${p.nombre}`}><Ellipsis class="size-5" aria-hidden="true" /></summary>
+							<div>
+								<a href={`/admin/productos/${p.id}`} class="menu-accion"><Pencil class="size-[18px]" aria-hidden="true" />Editar</a>
+								<a href={`/admin/productos/${p.id}/etiquetas`} class="menu-accion"><Printer class="size-[18px]" aria-hidden="true" />Imprimir etiquetas</a>
+								{p.estado === 'publicado' && p.enTienda ? <a href={`/producto/${p.slug}`} target="_blank" class="menu-accion"><ExternalLink class="size-[18px]" aria-hidden="true" />Ver en la tienda</a> : null}
+								<form method="post" data-borrar={p.nombre}>
 									<input type="hidden" name="accion" value="borrar" /><input type="hidden" name="id" value={p.id} />
-									<button type="button" data-cancelar-borrado class="btn btn-secundario">Cancelar</button><button class="btn btn-peligro px-3 py-2"><Trash2 class="size-4" aria-hidden="true" />¿Borrar?</button>
+									<button class="menu-accion text-error-600"><Trash2 class="size-[18px]" aria-hidden="true" />Borrar</button>
 								</form>
-							</details>
-						</div>
+							</div>
+						</details>
+					</div>
+				))}
+			</div>
+			<ul data-vista-panel="grilla" hidden class="grid grid-cols-2 gap-x-3 gap-y-[18px] sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+				{productos.map((p) => (
+					<li class="min-w-0">
+						<a href={`/admin/productos/${p.id}`} class="flex flex-col gap-2">
+							<span class="relative block rounded-[18px] bg-gray-100">
+								{p.foto ? <img src={foto(p.foto)} alt="" loading="lazy" class:list={['foto-prenda h-[190px] w-full rounded-[18px] lg:h-64', p.stock === 0 && 'opacity-55']} /> : <span class="block h-[190px] lg:h-64"></span>}
+								{p.estado !== 'oculto' && p.stock === 0 ? <span class="chip bg-error-500 absolute bottom-2.5 left-2.5 text-white">Agotado</span> : pocos(p.stock) ? <span class="chip absolute bottom-2.5 left-2.5 bg-[#ffc247] text-gray-900">{queda(p.stock)}</span> : null}
+							</span>
+							<span class="flex flex-col gap-0.5"><span class="truncate leading-[1.2] font-semibold">{p.nombre}</span><span class="flex items-baseline justify-between gap-2"><span class="text-[17px] leading-[1.2] font-extrabold">{pesos(p.precioOfertaCentavos ?? p.precioCentavos)}</span>{p.stock > 0 && !pocos(p.stock) && <span class="text-sm font-medium whitespace-nowrap text-gray-500">{p.stock} en stock</span>}</span></span>
+						</a>
 					</li>
 				))}
 			</ul>
+			</Fragment>
 		)}
-	</Tarjeta>
 	</div>
+
+	{/* Aparece al elegir prendas de la lista. */}
+	<form id="elegidos" method="post" hidden class="sticky bottom-[calc(var(--barra-celular)+20px)] z-10 mt-auto flex flex-wrap items-center gap-2.5 self-center rounded-[18px] bg-gray-900 p-2.5 pl-5 text-white shadow-[0_8px_24px_rgba(30,28,25,0.3)] [&[hidden]]:hidden">
+		<span data-cuantos class="mr-2 text-[15px] font-bold" aria-live="polite"></span>
+		<button name="accion" value="tienda" class="btn bg-[#34312c] text-white hover:bg-[#46423b]"><Globe class="size-[18px]" aria-hidden="true" />Vender en la tienda online</button>
+		<button name="accion" value="local" class="btn bg-[#34312c] text-white hover:bg-[#46423b]"><Store class="size-[18px]" aria-hidden="true" />Solo en el local</button>
+		<button type="button" data-soltar class="flex size-11 cursor-pointer items-center justify-center rounded-xl hover:bg-[#46423b]" aria-label="Cancelar la selección"><X class="size-5" aria-hidden="true" /></button>
+	</form>
 
 	<dialog id="alta-producto" data-abrir={altaFallida ? '' : undefined} class="m-auto max-h-[92vh] w-[calc(100%-1.5rem)] max-w-3xl overflow-y-auto rounded-2xl p-0 backdrop:bg-gray-900/50" aria-labelledby="alta-producto-titulo">
 		<form method="post" class="space-y-5 p-5 sm:p-6">
@@ -211,12 +194,31 @@ const pestana = (activa: boolean) => ['rounded-lg px-3 py-1.5 text-sm font-mediu
 <script src="../../../scripts/materiales.ts"></script>
 <script src="../../../scripts/alta.ts"></script>
 <script src="../../../scripts/vista.ts"></script>
+<script src="../../../scripts/menu.ts"></script>
 <script>
-	// Cambiar la marca filtra al instante.
-	const filtros = document.querySelector<HTMLFormElement>('[data-filtros]');
-	filtros?.addEventListener('change', (e) => (e.target as HTMLElement).tagName === 'SELECT' && filtros.requestSubmit());
-</script>
+	import { confirmar } from '../../../scripts/dialogo-panel';
 
-<script>
-document.querySelectorAll('[data-cancelar-borrado]').forEach((boton) => boton.addEventListener('click', () => boton.closest('details')?.removeAttribute('open')));
+	const filtros = document.querySelector<HTMLFormElement>('[data-filtros]');
+	filtros?.addEventListener('change', () => filtros.requestSubmit());
+
+	for (const f of document.querySelectorAll<HTMLFormElement>('form[data-borrar]'))
+		f.addEventListener('submit', async (e) => {
+			e.preventDefault();
+			if (await confirmar(`¿Borrar «${f.dataset.borrar}»?\n\nSe borra con sus fotos y su stock. Si ya tuvo ventas, queda oculto.`)) f.submit();
+		});
+
+	const barra = document.querySelector<HTMLFormElement>('#elegidos')!;
+	const todos = document.querySelector<HTMLInputElement>('[data-elegir-todos]');
+	const casillas = [...document.querySelectorAll<HTMLInputElement>('input[name=elegido]')];
+	const contar = () => {
+		const n = casillas.filter((c) => c.checked).length;
+		barra.hidden = !n;
+		barra.querySelector('[data-cuantos]')!.textContent = n === 1 ? '1 prenda' : `${n} prendas`;
+		if (todos) { todos.checked = n > 0 && n === casillas.length; todos.indeterminate = n > 0 && n < casillas.length; }
+	};
+	for (const c of casillas) c.addEventListener('change', contar);
+	const marcar = (si: boolean) => { for (const c of casillas) c.checked = si; contar(); };
+	todos?.addEventListener('change', () => marcar(todos.checked));
+	barra.querySelector('[data-soltar]')!.addEventListener('click', () => marcar(false));
+	contar(); // al volver atrás, el navegador puede dejar casillas marcadas
 </script>

@@ -2,8 +2,6 @@
 // Redirecciones: si alguien entra a una dirección vieja de la tienda, la manda a la nueva. Las automáticas se crean solas
 // al cambiar la dirección de un producto, categoría o colección; acá se ven todas y se pueden cargar a mano.
 import { ArrowRight, Plus, Signpost, Trash2, X } from '@lucide/astro';
-import Insignia from '../../components/panel/Insignia.astro';
-import Tarjeta from '../../components/panel/Tarjeta.astro';
 import Vacio from '../../components/panel/Vacio.astro';
 import Panel from '../../layouts/Panel.astro';
 import { api, leer } from '../../lib/api';
@@ -27,51 +25,51 @@ if (Astro.request.method === 'POST') {
 const lista = await leer<any[]>(Astro.request, '/api/admin/redirecciones');
 ---
 
-<Panel titulo="Redirecciones" error={error}>
-	<button slot="acciones" type="button" data-alta="alta-redireccion" class="btn btn-primario"><Plus class="size-4" aria-hidden="true" />Nueva</button>
+<Panel titulo="Redirecciones" error={error} volver={{ href: '/admin/configuracion', texto: 'Ajustes' }}>
+	<button slot="acciones" type="button" data-alta="alta-redireccion" class="btn btn-primario"><Plus class="size-[18px]" aria-hidden="true" />Nueva</button>
 
-	<Tarjeta alRas>
-		{lista.length === 0 ? <Vacio texto="Todavía no hay redirecciones"><Signpost aria-hidden="true" /></Vacio> : (
-			<div class="overflow-x-auto">
-				<table class="tabla-tarjetas min-w-full">
-					<thead class="border-b border-gray-100"><tr><th class="th">Desde</th><th class="th">Hacia</th><th class="th">Tipo</th><th class="th">Creada</th><th class="th"><span class="sr-only">Acciones</span></th></tr></thead>
-					<tbody class="divide-y divide-gray-100">
-						{lista.map((r) => (
-							<tr>
-								<td class="td font-medium break-all text-gray-800">{r.desde}</td>
-								<td class="td break-all"><a href={r.hacia} target="_blank" rel="noopener" class="text-brand-500 hover:underline">{r.hacia}</a></td>
-								<td class="td"><span class="flex flex-wrap gap-1"><Insignia color={r.tipo === 301 ? 'azul' : 'ambar'}>{r.tipo === 301 ? 'Permanente' : 'Temporal'}</Insignia>{r.automatica === 1 && <Insignia>Automática</Insignia>}</span></td>
-								<td class="td whitespace-nowrap">{fecha(r.creadoEn)}</td>
-								<td class="td">
-									<details class="group flex items-center justify-end">
-										<summary class="btn-icono hover:bg-error-50 hover:text-error-600 group-open:hidden" title="Borrar" aria-label={`Borrar la redirección desde ${r.desde}`}><Trash2 class="size-5" aria-hidden="true" /></summary>
-										<form method="post">
-											<input type="hidden" name="accion" value="borrar" /><input type="hidden" name="id" value={r.id} />
-											<button class="btn btn-peligro px-3 py-2"><Trash2 class="size-4" aria-hidden="true" />¿Borrar?</button>
-										</form>
-									</details>
-								</td>
-							</tr>
-						))}
-					</tbody>
-				</table>
+	{lista.length === 0 ? <Vacio texto="Todavía no hay redirecciones"><Signpost aria-hidden="true" /></Vacio> : (
+		<div role="table" aria-label="Redirecciones">
+			<div role="row" class="redireccion border-b border-gray-300 pt-2.5 pb-2.5 text-sm font-semibold text-gray-500 max-lg:hidden">
+				<span role="columnheader">Dirección vieja</span><span></span><span role="columnheader">Va a</span><span role="columnheader">Creada</span><span role="columnheader">Visitas</span><span role="columnheader" class="sr-only">Borrar</span>
 			</div>
-		)}
-	</Tarjeta>
+			{lista.map((r) => (
+				<div role="row" class="redireccion border-b border-gray-300 max-lg:relative max-lg:flex max-lg:flex-col max-lg:gap-1 max-lg:py-4 max-lg:pr-14 lg:min-h-[68px]">
+					<span role="cell" class="text-base font-semibold break-all text-gray-500">{r.desde}</span>
+					<ArrowRight class="text-brand-500 size-5 max-lg:hidden" aria-hidden="true" />
+					<a role="cell" href={r.hacia} target="_blank" rel="noopener" class="text-base font-bold break-all hover:underline">{r.hacia}</a>
+					<span role="cell" class="text-[15px] font-medium text-gray-500" title={fecha(r.creadoEn)}>{r.automatica === 1 ? 'Automática' : 'A mano'}{r.tipo === 302 && ' · temporal'}<span class="lg:hidden"> · {r.visitas} {r.visitas === 1 ? 'visita' : 'visitas'}</span></span>
+					<span role="cell" class="text-base font-bold max-lg:hidden">{r.visitas}</span>
+					<details role="cell" class="group flex justify-end max-lg:absolute max-lg:top-3.5 max-lg:right-0">
+						<summary class="flex size-10 cursor-pointer list-none items-center justify-center rounded-xl bg-gray-100 group-open:hidden hover:bg-[#ebe8e2] [&::-webkit-details-marker]:hidden" title="Borrar" aria-label={`Borrar la redirección desde ${r.desde}`}><Trash2 class="size-[18px]" aria-hidden="true" /></summary>
+						<form method="post" class="flex justify-end">
+							<input type="hidden" name="accion" value="borrar" /><input type="hidden" name="id" value={r.id} />
+							<button class="btn btn-peligro whitespace-nowrap">Sí, borrar</button>
+						</form>
+					</details>
+				</div>
+			))}
+		</div>
+	)}
 
-	<dialog id="alta-redireccion" data-abrir={altaFallida ? '' : undefined} class="m-auto w-[calc(100%-2rem)] max-w-lg rounded-2xl p-0 backdrop:bg-gray-900/50" aria-labelledby="alta-redireccion-titulo">
+	<dialog id="alta-redireccion" data-abrir={altaFallida ? '' : undefined} class="m-auto w-[calc(100%-2rem)] max-w-lg rounded-[22px] p-0 backdrop:bg-gray-900/50" aria-labelledby="alta-redireccion-titulo">
 		<form method="post" class="space-y-4 p-5 sm:p-6">
 			<div class="flex items-center justify-between gap-3">
-				<h2 id="alta-redireccion-titulo" class="text-base font-medium text-gray-800">Nueva redirección</h2>
+				<h2 id="alta-redireccion-titulo" class="text-lg font-bold">Nueva redirección</h2>
 				<button type="button" data-cerrar class="btn-icono" title="Cerrar" aria-label="Cerrar"><X class="size-5" aria-hidden="true" /></button>
 			</div>
-			<label class="block"><span class="etiqueta">Desde</span><input name="desde" required maxlength="300" placeholder="/producto/vestido-viejo" class="campo" /></label>
-			<label class="block"><span class="etiqueta">Hacia</span><input name="hacia" required maxlength="300" placeholder="/producto/vestido-nuevo" class="campo" /></label>
-			<label class="block"><span class="etiqueta">Tipo</span>
-				<select name="tipo" class="campo"><option value="301">Permanente (301)</option><option value="302">Temporal (302)</option></select>
+			<label class="block"><span class="etiqueta">Dirección vieja</span><input name="desde" required maxlength="300" placeholder="/producto/vestido-viejo" class="campo" /></label>
+			<label class="block"><span class="etiqueta">Va a</span><input name="hacia" required maxlength="300" placeholder="/producto/vestido-nuevo" class="campo" /></label>
+			<label class="block"><span class="etiqueta">Cuánto dura</span>
+				<select name="tipo" class="campo"><option value="301">Para siempre</option><option value="302">Por un tiempo</option></select>
 			</label>
 			<button class="btn btn-primario"><Plus class="size-4" aria-hidden="true" />Agregar</button>
 		</form>
 	</dialog>
 </Panel>
 <script src="../../scripts/alta.ts"></script>
+<style>
+	@media (min-width: 1024px) {
+		.redireccion { display: grid; grid-template-columns: minmax(0, 1fr) 30px minmax(0, 1fr) 150px 90px 44px; align-items: center; gap: 16px; padding-inline: 12px; }
+	}
+</style>

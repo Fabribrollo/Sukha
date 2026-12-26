@@ -1,0 +1,11 @@
+---
+// Buscador de una lista: viaja en la dirección como ?q=. `conservar` son los filtros que no se pierden al buscar.
+import { ScanBarcode, Search } from '@lucide/astro';
+interface Props { texto: string; q: string; conservar?: Record<string, string>; alto?: string; escanear?: boolean; class?: string }
+const { texto, q, conservar = {}, alto = 'h-[55px]', escanear, class: clase } = Astro.props;
+---
+<form method="get" role="search" class:list={['flex items-center gap-3 rounded-[14px] border-[1.5px] border-gray-400 bg-white px-4 text-gray-500 focus-within:border-gray-900', alto, clase ?? 'flex-none']}>
+	{Object.entries(conservar).filter(([, v]) => v).map(([n, v]) => <input type="hidden" name={n} value={v} />)}
+	{escanear ? <ScanBarcode class="text-brand-500 size-[26px] flex-none" aria-hidden="true" /> : <Search class="size-[21px] flex-none" aria-hidden="true" />}
+	<input type="search" name="q" value={q} maxlength="80" autocomplete="off" autofocus={escanear} data-escaner={escanear ? '' : undefined} aria-label={texto} placeholder={texto} class:list={['min-w-0 flex-1 border-0 bg-transparent p-0 text-gray-900 placeholder:text-gray-500 focus:ring-0', escanear ? 'text-lg' : 'text-base']} />
+</form>

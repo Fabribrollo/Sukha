@@ -26,7 +26,8 @@ export const sinEmail = (email: string) => email.endsWith(SIN_EMAIL);
 // un pedido en ese estado nunca tiene stock reservado. El panel la usa para ofrecer los botones; el backend, para decidir.
 export const TRANSICIONES: Record<EstadoPedido, EstadoPedido[]> = {
   pendiente_pago: ['pagado', 'cancelado'],
-  pagado: ['en_preparacion', 'reembolsado'],
+  // «En preparación» es opcional: una venta pagada puede ir directo a enviada o lista para retirar.
+  pagado: ['en_preparacion', 'enviado', 'listo_para_retirar', 'reembolsado'],
   en_preparacion: ['enviado', 'listo_para_retirar', 'reembolsado'],
   enviado: ['entregado', 'reembolsado'],
   listo_para_retirar: ['entregado', 'reembolsado'],

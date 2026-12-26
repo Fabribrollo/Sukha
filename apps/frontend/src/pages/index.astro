@@ -23,7 +23,7 @@ const vistaPrevia = Astro.url.searchParams.has('vista-previa');
 const tipoEditor = vistaPrevia ? Astro.url.searchParams.get('editor') : null;
 const editor = tipoEditor !== null && tipoEditor !== 'cabecera';
 const editorCabecera = tipoEditor === 'cabecera';
-const NOMBRES: Record<string, string> = { hero: 'Hero Moda real', banda: 'Banda de color', carrusel: 'Banners', campana: 'Campaña', coleccion: 'Colección destacada', columnas: 'Columnas', local: 'El local', categorias: 'Categorías', productos: 'Productos', beneficios: 'Beneficios', texto: 'Texto', newsletter: 'Newsletter', separador: 'Separador' };
+const NOMBRES: Record<string, string> = { hero: 'Foto principal', banda: 'Banda de color', carrusel: 'Banners', campana: 'Campaña', coleccion: 'Colección destacada', columnas: 'Columnas', local: 'El local', categorias: 'Categorías', productos: 'Productos', beneficios: 'Beneficios', texto: 'Texto', newsletter: 'Newsletter', separador: 'Separador' };
 type Seccion = { id: string; tipo: string; dispositivo?: 'todos' | 'escritorio' | 'celular'; verTodos?: boolean; boton2?: string; enlace2?: string; lat?: number | null; lng?: number | null; zoom?: number; etiquetaMapa?: string; categoria?: string; titulo?: string; parrafo?: string; columnas?: 2 | 3 | 4 | 6; imagen?: string; etiqueta?: string; boton?: string; enlace?: string; tono?: 'oscuro' | 'claro'; conFoto?: boolean; producto?: string; looks?: { imagen: string; descripcion?: string; categoria?: string; enlace?: string }[]; banners?: any[]; items?: any[]; productos?: TarjetaDeProducto[]; href?: string | null };
 type Portada = { secciones: Seccion[]; borrador: boolean };
 const [{ tienda }, portada] = await Promise.all([

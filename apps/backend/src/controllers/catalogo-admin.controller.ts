@@ -5,6 +5,8 @@ import * as cabecera from '../services/cabecera.service';
 import { Cabecera } from '../validations/cabecera.validation';
 import { aCsv, conteosProductos as conteos, stockParaExportar } from '../services/reportes.service';
 import { editarImagen, eliminarImagen, leerOriginal, ordenarImagenes, reemplazarImagen, subirImagen } from '../services/imagenes.service';
+import * as links from '../services/links.service';
+import { EdicionLink, NuevoLink, OrdenLinks } from '../validations/links.validation';
 import { quitarFavicon, quitarLogo, subirFavicon, subirLogo } from '../services/logo.service';
 import * as portada from '../services/portada.service';
 import { descartarBorrador, guardarBorrador, leerPortadas, publicarBorrador, subirImagenPortada } from '../services/portada-secciones.service';
@@ -53,7 +55,7 @@ export const editarColeccion = async (c: C) =>
   c.json(await catalogo.editarColeccion(conectar(c.env), idDe(c), await cuerpo(c, v.EdicionColeccion)));
 
 export const listarProductos = async (c: C) =>
-  c.json(await catalogo.listarProductos(conectar(c.env), { estado: c.req.query('estado'), q: c.req.query('q'), marcaId: Number(c.req.query('marca')) || undefined, categoriaId: Number(c.req.query('categoria')) || undefined }));
+  c.json(await catalogo.listarProductos(conectar(c.env), { estado: c.req.query('estado'), q: c.req.query('q'), marcaId: Number(c.req.query('marca')) || undefined, categoriaId: Number(c.req.query('categoria')) || undefined, stock: c.req.query('stock') }));
 export const conteosProductos = async (c: C) => c.json(await conteos(c.env.DB));
 export const exportarStock = async (c: C) =>
   c.body(aCsv(await stockParaExportar(c.env.DB)), 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="stock.csv"' });
@@ -64,10 +66,16 @@ export const crearProductosEnLote = async (c: C) =>
   c.json(await catalogo.crearProductosEnLote(c.env.DB, c.get('adminId'), await cuerpo(c, v.NuevoLote)), 201);
 export const editarProducto = async (c: C) =>
   c.json(await catalogo.editarProducto(conectar(c.env), idDe(c), await cuerpo(c, v.EdicionProducto)));
+export async function venderEnTienda(c: C) {
+  const { ids, enTienda } = await cuerpo(c, v.VenderEnTienda);
+  return c.json({ cambiados: await catalogo.venderEnTienda(c.env.DB, ids, enTienda) });
+}
 export const sugerencias = async (c: C) => c.json(await catalogo.sugerencias(c.env.DB));
 export const eliminarProducto = async (c: C) => c.json({ resultado: await catalogo.eliminarProducto(c.env.DB, c.env.IMAGENES, idDe(c)) });
 export const duplicarProducto = async (c: C) => c.json(await catalogo.duplicarProducto(conectar(c.env), idDe(c)), 201);
 
+export const guardarVariantes = async (c: C) =>
+  c.json(await catalogo.guardarVariantes(c.env.DB, c.var.adminId, idDe(c), await cuerpo(c, v.TablaVariantes)));
 export const crearVariante = async (c: C) =>
   c.json(
     await catalogo.crearVariante(c.env.DB, conectar(c.env), c.var.adminId, idDe(c), await cuerpo(c, v.NuevaVariante)),
@@ -139,6 +147,7 @@ export const ordenarFotos = async (c: C) =>
   c.json(await ordenarImagenes(conectar(c.env), idDe(c), (await cuerpo(c, v.OrdenImagenes)).ids));
 export const agregarAColeccion = async (c: C) =>
   c.json(await catalogo.agregarProductosAColeccion(conectar(c.env), idDe(c), (await cuerpo(c, v.ProductosDeColeccion)).productoIds));
+export const elegirDeColeccion = async (c: C) => c.json(await catalogo.elegirProductosDeColeccion(c.env.DB, idDe(c), (await cuerpo(c, v.PrendasDeColeccion)).productoIds));
 export const quitarDeColeccion = async (c: C) =>
   c.json(await catalogo.quitarProductoDeColeccion(conectar(c.env), idDe(c), idDe(c, 'productoId')));
 export const editarFoto = async (c: C) =>
@@ -175,3 +184,16 @@ export async function eliminarBanner(c: C) {
 export const verRedirecciones = async (c: C) => c.json(await listarRedirecciones(conectar(c.env)));
 export const agregarRedireccion = async (c: C) => c.json(await crearRedireccion(conectar(c.env), await cuerpo(c, v.NuevaRedireccion)), 201);
 export const quitarRedireccion = async (c: C) => c.json(await eliminarRedireccion(conectar(c.env), idDe(c)));
+
+// ───────────── Página /links ─────────────
+export const verLinks = async (c: C) => c.json(await links.verLinks(conectar(c.env), c.env.DB));
+export const crearLink = async (c: C) => c.json(await links.crearLink(conectar(c.env), await cuerpo(c, NuevoLink)), 201);
+export const editarLink = async (c: C) => c.json(await links.editarLink(conectar(c.env), idDe(c), await cuerpo(c, EdicionLink)));
+export const eliminarLink = async (c: C) => c.json(await links.eliminarLink(conectar(c.env), idDe(c)));
+export const ordenarLinks = async (c: C) => c.json(await links.ordenarLinks(conectar(c.env), (await cuerpo(c, OrdenLinks)).ids));
+export async function subirLogoDeLinks(c: C) {
+  const form = await c.req.formData().catch(() => null);
+  if (!form) throw new ErrorApp(400, 'Se esperaba un formulario con el archivo del logo.');
+  return c.json(await links.subirLogoLinks(c.env.IMAGENES, c.env.DB, form), 201);
+}
+export const quitarLogoDeLinks = async (c: C) => c.json(await links.quitarLogoLinks(c.env.IMAGENES, c.env.DB));

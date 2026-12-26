@@ -1,5 +1,5 @@
 {
   "extends": "astro/tsconfigs/strict",
-  "include": ["src/components/tienda/**/*.tsx"],
+  "include": ["src/components/tienda/**/*.tsx", "src/components/panel/**/*.tsx"],
   "compilerOptions": { "jsx": "react-jsx", "jsxImportSource": "preact", "types": [] }
 }

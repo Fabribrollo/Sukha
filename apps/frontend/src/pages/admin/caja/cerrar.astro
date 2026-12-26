@@ -1,0 +1,86 @@
+---
+import { Lock } from '@lucide/astro';
+import Panel from '../../../layouts/Panel.astro';
+import { api, leer } from '../../../lib/api';
+import { pesos } from '../../../lib/formato';
+import { centavos, entero, errorDe, txt } from '../../../lib/panel';
+
+export const prerender = false;
+
+const BILLETES = [20000, 10000, 2000, 1000, 500, 200, 100];
+let error = '';
+let form: FormData | null = null;
+if (Astro.request.method === 'POST') {
+  form = await Astro.request.formData();
+  const contado = BILLETES.reduce((n, b) => n + b * 100 * Math.max(0, entero(form!, `b${b}`) ?? 0), 0);
+  const dejado = centavos(form, 'dejado') ?? 0;
+  if (Number.isNaN(dejado)) error = 'Revisá cuánto dejás en el cajón.';
+  else if (dejado > contado) error = 'No podés dejar en el cajón más de lo que contaste.';
+  else {
+    error = await errorDe(await api(Astro.request, '/api/admin/local/caja/cerrar', { contadoCentavos: contado, dejadoCentavos: dejado, nota: txt(form, 'nota') }));
+    if (!error) return Astro.redirect('/admin/caja/cierres', 303);
+  }
+}
+const { caja } = await leer(Astro.request, '/api/admin/local/caja');
+if (!caja) return Astro.redirect('/admin/caja');
+const suma = (tipo: string) => caja.movimientos.filter((m: any) => m.tipo === tipo).reduce((n: number, m: any) => n + m.monto_centavos, 0);
+const renglones = [['Apertura', caja.apertura_centavos, ''], ['Ventas en efectivo', suma('venta'), ''], ['Entró plata', suma('ingreso'), ''], ['Salió plata', suma('egreso'), '− ']].filter(([, n], i) => n || i < 2);
+---
+
+<Panel titulo="Cerrar la caja" error={error} volver={{ href: '/admin/caja', texto: 'Caja' }} hoja={500}>
+	<form id="cierre" method="post" data-esperado={caja.esperado_centavos} class="flex flex-col gap-[18px]">
+		<h2 class="text-xl leading-[1.2] font-bold">Contá los billetes del cajón</h2>
+		<div class="flex flex-col">
+			{BILLETES.map((b) => (
+				<label class="grid min-h-[61px] grid-cols-[84px_110px_minmax(0,1fr)] items-center gap-4 border-b border-gray-300 lg:grid-cols-[120px_150px_minmax(0,1fr)]">
+					<span class="text-lg leading-[1.2] font-bold">{pesos(b * 100)}</span>
+					<input name={`b${b}`} data-billete={b} inputmode="numeric" autocomplete="off" maxlength="4" value={form?.get(`b${b}`) ?? '0'} aria-label={`Billetes de ${pesos(b * 100)}`} class="min-h-[46px] w-full rounded-xl border-[1.5px] border-gray-400 bg-white p-0 text-center text-xl font-extrabold focus:border-gray-900 focus:ring-3 focus:ring-gray-900/10" />
+					<output class="text-right text-[17px] font-semibold text-gray-500">$ 0</output>
+				</label>
+			))}
+		</div>
+		<div><label class="etiqueta" for="nota">Nota (opcional)</label><input id="nota" name="nota" maxlength="300" value={form?.get('nota') ?? ''} placeholder="Por ejemplo: di mal un vuelto" class="campo font-semibold placeholder:font-semibold" /></div>
+	</form>
+	<Fragment slot="hoja">
+		<div data-resultado role="status" class="bg-warning-50 text-warning-600 flex flex-col gap-1.5 rounded-3xl p-7 data-justa:bg-success-50 data-justa:text-success-600"><span data-que class="text-lg leading-[1.2] font-bold">Faltan</span><span data-cuanto class="text-[clamp(44px,12vw,72px)] leading-none font-extrabold tracking-[-0.04em]">{pesos(caja.esperado_centavos)}</span></div>
+		<div class="flex flex-col gap-3.5 rounded-[20px] bg-gray-100 p-[22px]">
+			<span class="flex items-baseline justify-between gap-3 leading-[1.2] text-lg font-extrabold"><span>Contaste</span><span data-contado>$ 0</span></span>
+			<span class="flex items-baseline justify-between gap-3 text-base font-medium text-gray-500"><span>Tendría que haber</span><span>{pesos(caja.esperado_centavos)}</span></span>
+			<div class="flex flex-col gap-2.5 border-t border-gray-300 pt-3.5">
+				{renglones.map(([n, m, s]) => <span class="flex items-baseline justify-between gap-3 font-medium text-gray-500"><span>{n}</span><span>{s}{pesos(m as number)}</span></span>)}
+			</div>
+		</div>
+		<div><label class="etiqueta" for="dejado">Dejo en el cajón para mañana</label><input form="cierre" id="dejado" name="dejado" data-monto inputmode="decimal" autocomplete="off" value={form?.get('dejado') ?? pesos(caja.apertura_centavos)} class="campo text-xl font-extrabold" /></div>
+		<button form="cierre" class="btn-grande"><Lock class="size-6" aria-hidden="true" />Cerrar la caja</button>
+	</Fragment>
+</Panel>
+
+<script>
+	import '../../../scripts/montos';
+	import { pesos } from '../../../lib/formato';
+
+	const form = document.querySelector<HTMLFormElement>('#cierre')!;
+	const campos = [...form.querySelectorAll<HTMLInputElement>('[data-billete]')];
+	const de = (s: string) => document.querySelector<HTMLElement>(s)!;
+	function contar() {
+		let total = 0;
+		for (const c of campos) {
+			c.value = c.value.replace(/\D/g, '');
+			const monto = Number(c.dataset.billete) * 100 * Number(c.value);
+			total += monto;
+			const salida = c.nextElementSibling as HTMLOutputElement;
+			salida.value = pesos(monto);
+			salida.classList.toggle('text-gray-500', !monto);
+		}
+		const diferencia = total - Number(form.dataset.esperado);
+		de('[data-contado]').textContent = pesos(total);
+		de('[data-que]').textContent = diferencia < 0 ? 'Faltan' : diferencia ? 'Sobran' : 'Está justa';
+		de('[data-cuanto]').textContent = pesos(diferencia ? Math.abs(diferencia) : total);
+		de('[data-resultado]').toggleAttribute('data-justa', !diferencia);
+	}
+	for (const c of campos) {
+		c.addEventListener('input', contar);
+		c.addEventListener('focus', () => c.select());
+	}
+	contar();
+</script>

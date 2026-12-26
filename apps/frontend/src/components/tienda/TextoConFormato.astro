@@ -1,5 +1,5 @@
 ---
-// Texto del panel con su formato mínimo (subtítulos, listas, negritas, links y datos de Configuración; ver lib/textos.ts).
+// Texto del panel con su formato mínimo (subtítulos, listas, negritas, cursivas, links y datos de Configuración; ver lib/textos.ts).
 // Todo se escribe como texto, nunca como HTML. Lo que falta completar se ve resaltado.
 import { bloquesDe, type Parte } from '../../lib/textos';
 import type { Tienda } from '../../lib/formato';
@@ -20,9 +20,11 @@ const externo = (href: string) => /^https?:/.test(href);
 			const linea = (partes: Parte[]) =>
 				partes.map((p) =>
 					p.href ? (
-						<a href={p.href} target={externo(p.href) ? '_blank' : undefined} rel={externo(p.href) ? 'noopener' : undefined} class:list={['underline underline-offset-4', p.negrita && 'font-medium']}>{p.texto}</a>
+						<a href={p.href} target={externo(p.href) ? '_blank' : undefined} rel={externo(p.href) ? 'noopener' : undefined} class:list={['underline underline-offset-4', p.negrita && 'font-medium', p.cursiva && 'italic']}>{p.texto}</a>
 					) : p.falta ? (
 						<mark class="bg-aviso-fondo text-aviso px-1">{p.texto}</mark>
+					) : p.cursiva ? (
+						<em class:list={[p.negrita && 'font-medium']}>{p.texto}</em>
 					) : p.negrita ? (
 						<strong class="font-medium">{p.texto}</strong>
 					) : (

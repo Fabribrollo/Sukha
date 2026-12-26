@@ -46,10 +46,22 @@ const PLANTILLAS: Record<string, Plantilla> = {
   }),
 };
 
-// Arma el HTML común: el cuerpo, el detalle de las prendas (en los emails a la clienta) y la firma.
-export function envolverEmail(cuerpo: string, items: { cantidad: number; nombre_producto: string; talle: string | null; color: string | null }[] | null) {
-  const detalle = items ? `<ul>${items.map((i) => `<li>${i.cantidad} × ${h(i.nombre_producto)}${i.talle ? `, talle ${h(i.talle)}` : ''}${i.color ? `, ${h(i.color)}` : ''}</li>`).join('')}</ul>` : '';
-  return `<div style="font-family:sans-serif;max-width:560px">${cuerpo}${detalle}<p>Sukhä</p></div>`;
+// Los avisos internos y el carrito abandonado (que se abre en Gmail como texto) van sin diseño.
+export const emailSimple = (cuerpo: string) => `<div style="font-family:sans-serif;max-width:560px">${cuerpo}<p>Sukhä</p></div>`;
+
+type Item = { cantidad: number; nombre_producto: string; talle: string | null; color: string | null; foto?: string | null };
+// El email a la clienta: la marca, el asunto como título, el texto, las prendas con su foto y el botón al pedido. Estilos en cada
+// etiqueta y tabla para la fila de la prenda: es lo que entienden todos los correos.
+export function envolverEmail(titulo: string, cuerpo: string, items: Item[], sitio: string, pedido: string | null) {
+  const detalle = items
+    .map((i) => {
+      const linea = [i.talle, i.color, i.cantidad > 1 && `${i.cantidad} unidades`].filter(Boolean).map((x) => h(String(x))).join(' · ');
+      const foto = i.foto ? `<td width="74"><img src="${h(`${sitio}/api/imagenes/${i.foto}/chico.webp`)}" alt="" width="60" height="76" style="display:block;width:60px;height:76px;border-radius:10px;object-fit:cover"></td>` : '';
+      return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 18px"><tr>${foto}<td style="font-size:16px;line-height:1.3;color:#1e1c19"><strong>${h(i.nombre_producto)}</strong>${linea ? `<br><span style="font-size:14px;color:#625d55">${linea}</span>` : ''}</td></tr></table>`;
+    })
+    .join('');
+  const boton = pedido ? `<a href="${h(pedido)}" style="display:block;padding:14px;background:#1e1c19;color:#ffffff;font-weight:600;text-align:center;text-decoration:none">Ver mi pedido</a>` : '';
+  return `<div style="max-width:560px;margin:0 auto;padding:28px 26px;background:#f5f4f1;color:#1e1c19;font-family:Figtree,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6"><p style="margin:0 0 18px;text-align:center;font-size:20px;font-weight:700;letter-spacing:0.2em">SUKHÄ</p><h1 style="margin:0 0 18px;font-family:Fraunces,Georgia,serif;font-size:28px;line-height:1.15;font-weight:400">${h(titulo)}</h1>${cuerpo.replaceAll('<p>', '<p style="margin:0 0 18px">')}${detalle}${boton}</div>`;
 }
 
 export function armarEmail(tipo: string, p: PedidoCompleto, c: Configuracion, sitio: string) {
@@ -57,12 +69,13 @@ export function armarEmail(tipo: string, p: PedidoCompleto, c: Configuracion, si
   if (EDITABLES[editable]) {
     const { asunto, texto } = textoDe(editable, c.plantillas_email);
     const valores = valoresDelPedido(p, c, sitio);
-    return { asunto: asuntoCon(asunto, valores), html: envolverEmail(htmlDe(texto, valores), p.items) };
+    const titulo = asuntoCon(asunto, valores);
+    return { asunto: titulo, html: envolverEmail(titulo, htmlDe(texto, valores), p.items, sitio, seguimiento(p, sitio)) };
   }
   const plantilla = PLANTILLAS[tipo];
   if (!plantilla) return null;
   const { asunto, parrafos } = plantilla(p, c, sitio);
-  return { asunto, html: envolverEmail(parrafos.map((x) => `<p>${x}</p>`).join(''), tipo.startsWith('aviso_') ? null : p.items) };
+  return { asunto, html: emailSimple(parrafos.map((x) => `<p>${x}</p>`).join('')) };
 }
 
 type FilaEmail = { id: number; pedido_id: number | null; destinatario: string; tipo: string; intentos: number };

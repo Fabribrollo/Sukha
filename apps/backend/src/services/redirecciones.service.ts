@@ -1,4 +1,4 @@
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../config';
 import { redireccion } from '../db/schema';
 import { ErrorApp, noEncontrado } from '../utils/errores';
@@ -8,8 +8,13 @@ import { ErrorApp, noEncontrado } from '../utils/errores';
 
 export const listarRedirecciones = (db: Db) => db.select().from(redireccion).orderBy(desc(redireccion.id));
 
-export async function buscarRedireccion(db: Db, ruta: string) {
+async function buscarRedireccion(db: Db, ruta: string) {
   const [fila] = await db.select({ hacia: redireccion.hacia, tipo: redireccion.tipo }).from(redireccion).where(eq(redireccion.desde, ruta));
+  return fila ?? null;
+}
+// Lo mismo cuando entra una clienta: además suma la visita.
+export async function seguirRedireccion(db: Db, ruta: string) {
+  const [fila] = await db.update(redireccion).set({ visitas: sql`${redireccion.visitas} + 1` }).where(eq(redireccion.desde, ruta)).returning({ hacia: redireccion.hacia, tipo: redireccion.tipo });
   return fila ?? null;
 }
 

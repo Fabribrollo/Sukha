@@ -26,7 +26,7 @@ test('escritorio: la categoría con subcategorías abre su panel y «Colecciones
     assert.equal(await panel.isVisible(), false, 'se abre un panel por vez');
   }
   await pagina.keyboard.press('Escape');
-  assert.equal(await pagina.locator('[data-panel]:visible').count(), 0, 'Escape cierra el panel');
+  await pagina.waitForFunction(() => [...document.querySelectorAll('[data-panel]')].every((p) => p.hidden)); // se cierra con un fundido
   assert.deepEqual(pagina.errores, []);
 });
 

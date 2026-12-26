@@ -1,176 +1,220 @@
 ---
-// Reportes de ventas: un período (atajos o fechas propias) y, para ese período, lo vendido sin envío, pedidos, ticket
-// promedio y unidades; el gráfico por día (o por mes si el período es largo) y los desgloses, cada uno exportable a CSV.
-// Una venta es un pedido pagado; los descuentos y el envío cobrado se muestran aparte.
-import { BadgePercent, Banknote, CalendarDays, CreditCard, Download, Flame, MapPin, Receipt, ShoppingBag, Tag, Truck } from '@lucide/astro';
-import Metrica from '../../components/panel/Metrica.astro';
-import Tarjeta from '../../components/panel/Tarjeta.astro';
+// Reportes de las dos ventas juntas (o una sola): Ventas, Productos, Caja y Ganancias. Solo la administradora entra acá.
+import { ChevronDown, Download, PackageOpen, Store, Wallet } from '@lucide/astro';
+import ChipCierre from '../../components/panel/ChipCierre.astro';
+import Medio from '../../components/panel/Medio.astro';
+import Periodo from '../../components/panel/Periodo.astro';
 import Vacio from '../../components/panel/Vacio.astro';
 import Panel from '../../layouts/Panel.astro';
-import { api } from '../../lib/api';
-import { errorDe, pesos } from '../../lib/panel';
+import { leer } from '../../lib/api';
+import { dia, foto, pesos } from '../../lib/panel';
+import { diaIso, periodoDe, verDia } from '../../lib/periodo';
 
 export const prerender = false;
 
-// Días de Argentina (UTC-3).
-const diaAr = (ms: number) => new Date(ms - 3 * 3_600_000).toISOString().slice(0, 10);
-const hoy = diaAr(Date.now());
-const primeroDelMes = `${hoy.slice(0, 8)}01`;
-const finMesPasado = diaAr(new Date(`${primeroDelMes}T12:00:00Z`).getTime() + 3 * 3_600_000 - 86_400_000);
-const ATAJOS = [
-  { texto: 'Hoy', desde: hoy, hasta: hoy },
-  { texto: '7 días', desde: diaAr(Date.now() - 6 * 86_400_000), hasta: hoy },
-  { texto: '30 días', desde: diaAr(Date.now() - 29 * 86_400_000), hasta: hoy },
-  { texto: 'Este mes', desde: primeroDelMes, hasta: hoy },
-  { texto: 'Mes pasado', desde: `${finMesPasado.slice(0, 8)}01`, hasta: finMesPasado },
-  { texto: 'Este año', desde: `${hoy.slice(0, 4)}-01-01`, hasta: hoy },
-];
+const s = Astro.url.searchParams;
+const PARTES = [['', 'Ventas'], ['productos', 'Productos'], ['caja', 'Caja'], ['ganancias', 'Ganancias']] as const;
+const ver = PARTES.find(([v]) => v === s.get('ver'))?.[0] ?? '';
+const canal = ['local', 'online'].includes(s.get('canal') ?? '') ? s.get('canal')! : '';
+const p = periodoDe(s, '1m');
+const DIA = 86_400_000;
+const mover = (d: string, dias: number) => new Date(Date.parse(`${d}T12:00:00Z`) + dias * DIA).toISOString().slice(0, 10);
+const hoy = diaIso(Date.now());
 
-const desde = Astro.url.searchParams.get('desde') || primeroDelMes;
-const hasta = Astro.url.searchParams.get('hasta') || hoy;
-const consulta = new URLSearchParams({ desde, hasta });
-const respuesta = await api(Astro.request, `/api/admin/reportes?${consulta}`);
-const error = respuesta.ok ? '' : await errorDe(respuesta);
-const r = respuesta.ok ? ((await respuesta.json()) as any) : null;
+// Con qué se compara: el mismo tramo del mes o del año anterior, o los días justo antes.
+const largo = p.desde ? Math.round((Date.parse(p.hasta) - Date.parse(p.desde)) / DIA) + 1 : 0;
+const anterior = (() => {
+  if (!p.desde) return null;
+  const [a, m, d] = p.desde.split('-').map(Number);
+  if (p.periodo === '1m') {
+    const desde = new Date(Date.UTC(a, m - 2, 1, 12));
+    const ultimo = new Date(Date.UTC(a, m - 1, 0)).getUTCDate();
+    const mes = desde.toISOString().slice(0, 8);
+    return { desde: `${mes}01`, hasta: `${mes}${String(Math.min(ultimo, Number(p.hasta.slice(8)))).padStart(2, '0')}`, nombre: `en ${desde.toLocaleDateString('es-AR', { month: 'long', timeZone: 'UTC' })}` };
+  }
+  if (p.periodo === '1a') return { desde: `${a - 1}-01-01`, hasta: `${a - 1}${p.hasta.slice(4)}`, nombre: `en ${a - 1}` };
+  return { desde: mover(p.desde, -largo), hasta: mover(p.desde, -1), nombre: largo === 1 ? (p.periodo === 'hoy' ? 'ayer' : 'el día anterior') : `los ${largo} días anteriores` };
+})();
+const rango = { desde: p.desde || '2000-01-01', hasta: p.hasta || hoy };
+const consulta = new URLSearchParams({ ...rango, ...(canal && { canal }) });
+const conAntes = new URLSearchParams([...consulta, ...(anterior ? [['antesDesde', anterior.desde], ['antesHasta', anterior.hasta]] : [])]);
+const [r, { cierres }] = await Promise.all([
+  ver === 'caja' ? null : leer<any>(Astro.request, `/api/admin/reportes?${conAntes}`),
+  ver === 'caja' ? leer<{ cierres: any[] }>(Astro.request, `/api/admin/local/cierres?${new URLSearchParams({ desde: p.desde, hasta: p.hasta })}`) : { cierres: [] },
+]);
 const t = r?.totales;
+const parte = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
+const ganancia = t ? t.con_costo_centavos - t.costo_centavos : 0;
+const cambio = t?.antes_centavos ? parte(t.ventas_centavos - t.antes_centavos, t.antes_centavos) : null;
+const titulo = { hoy: 'Vendido hoy', ayer: 'Vendido ayer', '7d': 'Vendido en 7 días', '1m': 'Vendido este mes', '1a': 'Vendido este año', todo: 'Vendido', fechas: 'Vendido' }[p.periodo];
 
-// Gráfico: por día si el período es de hasta dos meses, si no por mes. Los días sin ventas también se dibujan.
-const dias = Math.round((new Date(hasta).getTime() - new Date(desde).getTime()) / 86_400_000) + 1;
+// Una barra por día; si son más de dos meses, una por mes.
+const primero = p.desde || r?.porDia[0]?.dia || hoy;
+const dias = Math.round((Date.parse(rango.hasta) - Date.parse(primero)) / DIA) + 1;
 const porMes = dias > 62;
-const barras = !r
-  ? []
-  : porMes
-    ? r.porMes.map((m: any) => ({ clave: m.mes, etiqueta: `${m.mes.slice(5)}/${m.mes.slice(2, 4)}`, ventas: m.ventas_centavos, pedidos: m.pedidos }))
-    : Array.from({ length: dias }, (_, i) => {
-        const dia = new Date(new Date(`${desde}T12:00:00Z`).getTime() + i * 86_400_000).toISOString().slice(0, 10);
-        const d = r.porDia.find((x: any) => x.dia === dia);
-        return { clave: dia, etiqueta: `${dia.slice(8)}/${dia.slice(5, 7)}`, ventas: d?.ventas_centavos ?? 0, pedidos: d?.pedidos ?? 0 };
-      });
-const maximo = Math.max(1, ...barras.map((b: any) => b.ventas));
-const cadaCuanto = Math.ceil(barras.length / 12);
+const barras = (() => {
+  if (!r) return [];
+  const suma = new Map<string, { local: number; online: number }>();
+  for (let i = 0; i < dias; i++) { const d = mover(primero, i); suma.set(porMes ? d.slice(0, 7) : d, { local: 0, online: 0 }); }
+  for (const d of r.porDia) { const x = suma.get(porMes ? d.dia.slice(0, 7) : d.dia); if (x) { x.local += d.local_centavos; x.online += d.online_centavos; } }
+  return [...suma].map(([clave, x]) => ({ ...x, nombre: porMes ? `${clave.slice(5)}/${clave.slice(2, 4)}` : verDia(clave), corto: porMes ? `${clave.slice(5)}/${clave.slice(2, 4)}` : String(Number(clave.slice(8))) }));
+})();
+const maximo = Math.max(1, ...barras.map((b) => b.local + b.online));
+const cada = Math.ceil(barras.length / 8);
+const alto = (v: number) => Math.round((v / maximo) * 260);
 
-const MEDIOS: Record<string, string> = { mercadopago: 'Mercado Pago', transferencia: 'Transferencia' };
-const exportar = (tabla: string) => `/api/admin/reportes/exportar?${new URLSearchParams({ tabla, desde, hasta })}`;
-const fecha = (d: string) => `${d.slice(8)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
-const atajoActivo = ATAJOS.find((a) => a.desde === desde && a.hasta === hasta);
-const pestana = (activa: boolean) => ['rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap transition', activa ? 'bg-white text-gray-900 shadow-theme-xs' : 'text-gray-500 hover:text-gray-700'];
-const porcentaje = (parte: number, total: number) => (total ? Math.round((parte / total) * 100) : 0);
+const enCaja = { vendido: cierres.reduce((n, k) => n + k.vendido_centavos, 0), diferencia: cierres.reduce((n, k) => n + k.diferencia_centavos, 0) };
+const link = (v: string) => { const n = new URLSearchParams(s); if (v) n.set('ver', v); else n.delete('ver'); return `/admin/reportes?${n}`; };
+const exportar = (tabla: string) => `/api/admin/reportes/exportar?${consulta}&tabla=${tabla}`;
+const archivo = ver === 'caja' ? `/api/admin/local/cierres.csv?${new URLSearchParams({ desde: p.desde, hasta: p.hasta })}` : exportar(ver ? 'productos' : 'dias');
+const signo = (v: number) => (v < 0 ? '− ' : '') + pesos(Math.abs(v));
+const cifra = 'text-xl leading-[1.2] font-extrabold whitespace-nowrap';
 ---
 
-<Panel titulo="Reportes" error={error}>
-	<div class="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-		<nav class="flex gap-1 overflow-x-auto rounded-xl bg-gray-100 p-1" aria-label="Período">
-			{ATAJOS.map((a) => (
-				<a href={`?${new URLSearchParams({ desde: a.desde, hasta: a.hasta })}`} aria-current={atajoActivo === a ? 'page' : undefined} class:list={pestana(atajoActivo === a)}>{a.texto}</a>
-			))}
-		</nav>
-		<form method="get" class="flex flex-wrap items-center gap-2">
-			<CalendarDays class="size-5 text-gray-400" aria-hidden="true" />
-			<div data-rango="fecha" class="flex items-center gap-2 [&_input.campo]:h-10 [&_input.campo]:w-56">
-				<input type="date" name="desde" value={desde} max={hoy} aria-label="Desde" class="campo h-10 w-auto" />
-				<input type="date" name="hasta" value={hasta} max={hoy} aria-label="Hasta" class="campo h-10 w-auto" />
-			</div>
-			<button class="btn btn-secundario h-10">Ver</button>
-		</form>
+<Panel titulo="Reportes">
+	<nav slot="secciones" aria-label="Reportes" class="flex flex-1 gap-6 self-stretch overflow-x-auto max-lg:px-4 max-lg:pt-1 lg:-mb-px">
+		{PARTES.map(([v, nombre]) => v === ver
+			? <a href={link(v)} aria-current="page" class="flex min-h-14 flex-none items-center text-[19px] font-extrabold whitespace-nowrap shadow-[inset_0_-3px_0_var(--color-brand-500)]"><h1>{nombre}</h1></a>
+			: <a href={link(v)} class="flex min-h-14 flex-none items-center text-base font-medium whitespace-nowrap text-gray-500 hover:text-gray-900">{nombre}</a>)}
+	</nav>
+	<a slot="acciones" href={archivo} download class="btn btn-secundario"><Download class="size-[18px]" aria-hidden="true" />Exportar</a>
+
+	<div class="flex flex-wrap items-center justify-between gap-3">
+		<Periodo {...p} conservar={{ ver, canal }} />
+		{ver !== 'caja' && (
+			<form method="get" class="relative">
+				{[...s].filter(([n]) => n !== 'canal').map(([n, v]) => <input type="hidden" name={n} value={v} />)}
+				<Store class="pointer-events-none absolute top-1/2 left-4 size-[19px] -translate-y-1/2" aria-hidden="true" />
+				<select name="canal" data-enviar aria-label="Dónde se vendió" class="min-h-[46px] cursor-pointer appearance-none rounded-[14px] border-0 bg-gray-100 bg-none py-0 pr-11 pl-[45px] text-[15px] font-semibold hover:bg-[#ebe8e2]">
+					<option value="">Local y online</option><option value="local" selected={canal === 'local'}>Solo local</option><option value="online" selected={canal === 'online'}>Solo online</option>
+				</select>
+				<ChevronDown class="pointer-events-none absolute top-1/2 right-4 size-[17px] -translate-y-1/2 text-gray-500" aria-hidden="true" />
+			</form>
+		)}
 	</div>
 
-	{t && (
-		<>
-			<p class="text-sm text-gray-500">Del {fecha(desde)} al {fecha(hasta)} · pedidos pagados, sin envío.</p>
-
-			<div class="grid grid-cols-2 gap-4 xl:grid-cols-4">
-				<Metrica apilada etiqueta="Vendido" valor={pesos(t.ventas_centavos)}><Banknote aria-hidden="true" /></Metrica>
-				<Metrica apilada etiqueta="Pedidos" valor={t.pedidos}><ShoppingBag aria-hidden="true" /></Metrica>
-				<Metrica apilada etiqueta="Ticket promedio" valor={pesos(t.ticket_promedio_centavos)}><Receipt aria-hidden="true" /></Metrica>
-				<Metrica apilada etiqueta="Prendas vendidas" valor={t.unidades}><Tag aria-hidden="true" /></Metrica>
-			</div>
-			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-				<div class="flex items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white px-5 py-4">
-					<span class="flex items-center gap-3 text-sm text-gray-600"><BadgePercent class="text-warning-600 size-5" aria-hidden="true" />Descuentos otorgados</span>
-					<span class="text-base font-semibold text-gray-800 tabular-nums">{pesos(t.descuentos_centavos)} <span class="text-sm font-normal text-gray-500">de {pesos(t.prendas_centavos)} en prendas</span></span>
-				</div>
-				<div class="flex items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white px-5 py-4">
-					<span class="flex items-center gap-3 text-sm text-gray-600"><Truck class="size-5 text-gray-400" aria-hidden="true" />Envíos cobrados</span>
-					<span class="text-base font-semibold text-gray-800 tabular-nums">{pesos(t.envios_centavos)}</span>
-				</div>
-			</div>
-
-			<Tarjeta titulo={porMes ? 'Vendido por mes' : 'Vendido por día'}>
-				<a slot="acciones" href={exportar(porMes ? 'meses' : 'dias')} class="btn-icono" title="Descargar CSV" aria-label="Descargar CSV"><Download class="size-5" aria-hidden="true" /></a>
-				{t.pedidos === 0 ? <Vacio texto="No hubo ventas en este período"><ShoppingBag aria-hidden="true" /></Vacio> : (
-					<div class="flex h-52 items-end gap-1 sm:gap-2" role="img" aria-label={`Vendido ${porMes ? 'por mes' : 'por día'}. Total: ${pesos(t.ventas_centavos)}`}>
-						{barras.map((b: any, i: number) => (
-							<div class="group flex h-full min-w-0 flex-1 flex-col justify-end gap-1.5" title={`${b.etiqueta}: ${pesos(b.ventas)} en ${b.pedidos} ${b.pedidos === 1 ? 'pedido' : 'pedidos'}`}>
-								<div class:list={['w-full rounded-t-md transition group-hover:opacity-80', b.ventas ? 'bg-brand-500' : 'bg-gray-100']} style={`height:${Math.max(2, Math.round((b.ventas / maximo) * 100))}%`}></div>
-								<span class:list={['truncate text-center text-xs text-gray-400', i % cadaCuanto !== 0 && 'invisible']}>{porMes ? b.etiqueta : b.etiqueta.slice(0, 2)}</span>
-							</div>
-						))}
+	{ver === '' && (
+		<Fragment>
+			<div class="flex gap-8 max-lg:flex-col">
+				<div class="flex flex-none flex-col justify-between gap-3.5 rounded-[20px] bg-gray-100 p-[22px] lg:w-80">
+					<div class="flex flex-col gap-1">
+						<span class="text-[15px] leading-[1.2] font-semibold text-gray-500">{titulo}</span>
+						<span class:list={['leading-[1.1] font-extrabold tracking-[-0.03em] whitespace-nowrap', pesos(t.ventas_centavos).length > 12 ? 'text-[36px]' : 'text-[46px]']}>{pesos(t.ventas_centavos)}</span>
+						{anterior && cambio !== null && <span class:list={['text-[15px] leading-[1.2] font-bold', cambio < 0 ? 'text-error-600' : 'text-success-600']} title={`Comparado con lo vendido del ${verDia(anterior.desde)} al ${verDia(anterior.hasta)}: ${pesos(t.antes_centavos)}`}>{cambio === 0 ? `Igual que ${anterior.nombre}` : `${Math.abs(cambio)}% ${cambio > 0 ? 'más' : 'menos'} que ${anterior.nombre}`}</span>}
 					</div>
-				)}
-			</Tarjeta>
-
-			<div class="grid grid-cols-1 gap-5 xl:grid-cols-2">
-				<Tarjeta titulo="Más vendidos" alRas>
-					<Flame slot="icono" class="size-5 text-orange-500" aria-hidden="true" />
-					<a slot="acciones" href={exportar('productos')} class="btn-icono" title="Descargar CSV" aria-label="Descargar CSV de más vendidos"><Download class="size-5" aria-hidden="true" /></a>
-					{r.productos.length === 0 ? <Vacio texto="Sin ventas en este período"><ShoppingBag aria-hidden="true" /></Vacio> : (
-						<div class="overflow-x-auto">
-							<table class="min-w-full">
-								<thead class="border-b border-gray-100"><tr><th class="th">Producto</th><th class="th num">Unidades</th><th class="th num">Monto</th></tr></thead>
-								<tbody class="divide-y divide-gray-100">
-									{r.productos.map((p: any, i: number) => (
-										<tr>
-											<td class="td"><span class="flex items-center gap-3"><span class="w-5 text-right text-gray-400 tabular-nums">{i + 1}</span><span class="font-medium text-gray-800">{p.producto}</span></span></td>
-											<td class="td num font-medium text-gray-800">{p.unidades}</td>
-											<td class="td num">{pesos(p.prendas_centavos)}</td>
-										</tr>
-									))}
-								</tbody>
-							</table>
-						</div>
-					)}
-				</Tarjeta>
-
-				<div class="space-y-5">
-					{[
-						{ titulo: 'Por medio de pago', tabla: 'pagos', filas: r.pagos, icono: CreditCard, nombre: (c: string) => MEDIOS[c] ?? c },
-						{ titulo: 'Por zona de envío', tabla: 'zonas', filas: r.zonas, icono: MapPin, nombre: (c: string) => c },
-					].map((d) => (
-						<Tarjeta titulo={d.titulo} alRas>
-							<d.icono slot="icono" class="size-5 text-gray-400" aria-hidden="true" />
-							<a slot="acciones" href={exportar(d.tabla)} class="btn-icono" title="Descargar CSV" aria-label={`Descargar CSV ${d.titulo.toLowerCase()}`}><Download class="size-5" aria-hidden="true" /></a>
-							{d.filas.length === 0 ? <Vacio texto="Sin ventas en este período"><ShoppingBag aria-hidden="true" /></Vacio> : (
-								<ul class="divide-y divide-gray-100">
-									{d.filas.map((f: any) => (
-										<li class="space-y-2 px-5 py-3 sm:px-6">
-											<p class="flex items-baseline justify-between gap-3 text-sm"><span class="font-medium text-gray-800">{d.nombre(f.clave)}</span><span class="text-gray-800 tabular-nums">{pesos(f.ventas_centavos)} <span class="text-gray-500">· {f.pedidos} {f.pedidos === 1 ? 'pedido' : 'pedidos'}</span></span></p>
-											<div class="h-2 rounded-full bg-gray-100"><div class="bg-brand-500 h-2 rounded-full" style={`width:${porcentaje(f.ventas_centavos, t.ventas_centavos)}%`}></div></div>
-										</li>
-									))}
-								</ul>
-							)}
-						</Tarjeta>
+					{([
+						['Ganancia', t.sin_costo ? (t.con_costo_centavos ? `sin contar ${t.sin_costo} sin costo` : 'falta cargar los costos') : `${parte(ganancia, t.ventas_centavos)}% de lo vendido`, signo(ganancia)],
+						['Ventas', `${t.unidades} ${t.unidades === 1 ? 'prenda' : 'prendas'}`, t.ventas],
+						['Promedio', 'por venta', pesos(Math.round(t.promedio_centavos / 100) * 100)],
+					] as const).map(([nombre, detalle, valor]) => (
+						<div class="flex items-center justify-between gap-3 border-t border-gray-300 pt-3.5"><span class="flex min-w-0 flex-col gap-[3px]"><span class="text-[15px] leading-[1.2] font-bold">{nombre}</span><span class="text-sm leading-[1.2] font-medium text-gray-500">{detalle}</span></span><span class={cifra} data-cifra={nombre}>{valor}</span></div>
 					))}
 				</div>
+				<div class="flex min-w-0 flex-1 flex-col justify-between gap-4">
+					<div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+						<h2 class="flex-1 text-lg font-bold">{porMes ? 'Por mes' : 'Por día'}</h2>
+						{canal !== 'online' && <span class="flex items-center gap-2"><span class="size-3 rounded bg-brand-500"></span><span class="text-[15px] leading-[1.2] font-semibold text-gray-500">Local</span><span class="text-base leading-[1.2] font-extrabold whitespace-nowrap">{pesos(t.local_centavos)}</span></span>}
+						{canal !== 'local' && <span class="flex items-center gap-2"><span class="size-3 rounded bg-[#d9a58f]"></span><span class="text-[15px] leading-[1.2] font-semibold text-gray-500">Online</span><span class="text-base leading-[1.2] font-extrabold whitespace-nowrap">{pesos(t.online_centavos)}</span></span>}
+					</div>
+					<div class:list={['flex h-[294px] items-end', barras.length > 31 ? 'gap-0.5' : 'gap-1 lg:gap-2']} role="img" aria-label={`Vendido ${porMes ? 'por mes' : 'por día'}: local ${pesos(t.local_centavos)}, online ${pesos(t.online_centavos)}`}>
+						{barras.map((b, i) => (
+							<span class="flex min-w-0 flex-1 flex-col items-center gap-0.5 hover:opacity-80" title={`${b.nombre} · Local ${pesos(b.local)} · Online ${pesos(b.online)}`}>
+								{b.online > 0 && <span class:list={['w-full bg-[#d9a58f]', b.local ? 'rounded-t-[5px]' : 'rounded-[5px]']} style={`height:${Math.max(2, alto(b.online))}px`}></span>}
+								{(b.local > 0 || !b.online) && <span class:list={['w-full', b.local ? 'bg-brand-500' : 'bg-gray-200', b.online ? 'rounded-b-[5px]' : 'rounded-[5px]']} style={`height:${Math.max(3, alto(b.local))}px`}></span>}
+								<span class="h-[18px] pt-1 text-xs font-semibold whitespace-nowrap text-gray-500">{i % cada === 0 && b.corto}</span>
+							</span>
+						))}
+					</div>
+				</div>
 			</div>
 
-			<Tarjeta titulo="Por marca" alRas>
-				<Tag slot="icono" class="size-5 text-gray-400" aria-hidden="true" />
-				<a slot="acciones" href={exportar('marcas')} class="btn-icono" title="Descargar CSV" aria-label="Descargar CSV por marca"><Download class="size-5" aria-hidden="true" /></a>
-				{r.marcas.length === 0 ? <Vacio texto="Sin ventas en este período"><ShoppingBag aria-hidden="true" /></Vacio> : (
-					<div class="overflow-x-auto">
-						<table class="min-w-full">
-							<thead class="border-b border-gray-100"><tr><th class="th">Marca</th><th class="th num">Unidades</th><th class="th num">Monto en prendas</th></tr></thead>
-							<tbody class="divide-y divide-gray-100">
-								{r.marcas.map((m: any) => (
-									<tr><td class="td font-medium text-gray-800">{m.clave}</td><td class="td num">{m.unidades}</td><td class="td num">{pesos(m.prendas_centavos)}</td></tr>
-								))}
-							</tbody>
-						</table>
+			<div class="flex gap-8 border-t-2 border-[#b9b2a6] pt-5 max-lg:flex-col">
+				<section class="min-w-0 flex-1">
+					<h2 class="flex min-h-9 items-center text-lg font-bold">Lo más vendido</h2>
+					{r.productos.length === 0 ? <Vacio texto="Sin ventas en estas fechas"><PackageOpen aria-hidden="true" /></Vacio> : (
+						<div class="grid grid-cols-3 gap-4">
+							{r.productos.slice(0, 3).map((x: any) => (
+								<a href={x.producto_id ? `/admin/productos/${x.producto_id}` : undefined} class="flex min-w-0 flex-col gap-2 hover:opacity-90">
+									{x.foto ? <img src={foto(x.foto, 'mediano')} alt="" class="foto-prenda h-[150px] w-full rounded-2xl object-cover" /> : <span class="foto-prenda h-[150px] w-full rounded-2xl"></span>}
+									<span class="flex flex-col gap-[3px]"><span class="truncate text-[15px] leading-[1.2] font-bold">{x.producto}</span><span class="text-sm leading-[1.2] font-medium text-gray-500">{x.unidades} {x.unidades === 1 ? 'vendida' : 'vendidas'}</span></span>
+								</a>
+							))}
+						</div>
+					)}
+				</section>
+				<section class="flex-none border-[#b9b2a6] lg:w-[418px] lg:border-l-2 lg:pl-8">
+					<h2 class="flex min-h-9 items-center text-lg font-bold">Cómo pagaron</h2>
+					{r.pagos.map((x: any) => <div class="flex min-h-[53px] items-center justify-between gap-3 border-b border-gray-300"><Medio nombre={x.clave} /><span class="text-base leading-[1.2] font-extrabold whitespace-nowrap">{pesos(x.ventas_centavos)}</span></div>)}
+					{r.pagos.length === 0 && <p class="text-[15px] font-medium text-gray-500">Sin pagos en estas fechas</p>}
+				</section>
+			</div>
+
+			{t.online_centavos > 0 && (
+				<section class="border-t-2 border-[#b9b2a6] pt-5">
+					<div class="flex min-h-11 items-center gap-3"><h2 class="flex-1 text-lg font-bold">Envíos de la tienda online</h2><a href={exportar('zonas')} download class="btn btn-secundario w-11 px-0!" title="Exportar los envíos" aria-label="Exportar los envíos"><Download class="size-[18px]" aria-hidden="true" /></a></div>
+					<div class="grid gap-x-8 lg:grid-cols-2">
+						{r.zonas.map((x: any) => <div class="flex min-h-[53px] items-center gap-3 border-b border-gray-300"><span class="min-w-0 flex-1 text-[15px] font-medium">{x.clave}</span><span class="text-sm font-medium text-gray-500">{x.ventas} {x.ventas === 1 ? 'venta' : 'ventas'}</span><span class="text-base font-extrabold whitespace-nowrap">{pesos(x.ventas_centavos)}</span></div>)}
 					</div>
-				)}
-			</Tarjeta>
-		</>
+					<p class="mt-3 text-sm font-medium text-gray-500">Se cobraron {pesos(t.envios_centavos)} de envío, que no están sumados en lo vendido.</p>
+				</section>
+			)}
+			{t.descuentos_centavos > 0 && <p class="text-sm font-medium text-gray-500">Descuentos dados: {pesos(t.descuentos_centavos)}.</p>}
+		</Fragment>
 	)}
+
+	{(ver === 'productos' || ver === 'ganancias') && (r.productos.length === 0 ? <Vacio texto="Sin ventas en estas fechas"><PackageOpen aria-hidden="true" /></Vacio> : (
+		<Fragment>
+			{ver === 'ganancias' && (
+				<div class="flex flex-col gap-1">
+					<span class="text-sm leading-[1.2] font-semibold text-gray-500">Ganancia</span>
+					<span class="text-[40px] leading-[1.2] font-extrabold tracking-[-0.02em] whitespace-nowrap lg:text-[52px]">{signo(ganancia)}</span>
+					<span class="leading-[1.3] font-medium text-gray-500">{pesos(t.con_costo_centavos)} vendidos − {pesos(t.costo_centavos)} de costo</span>
+					{t.sin_costo > 0 && <span class="chip bg-warning-50 text-warning-600 mt-2 w-fit whitespace-normal">{t.sin_costo === 1 ? '1 prenda vendida no tiene el costo cargado y no está contada' : `${t.sin_costo} prendas vendidas no tienen el costo cargado y no están contadas`}</span>}
+				</div>
+			)}
+			<div class="flex flex-col" style={`--columnas:${ver === 'ganancias' ? 'minmax(0,1fr) 110px 140px 140px 140px 80px' : 'minmax(0,1fr) 120px 160px'}`}>
+				<div class="lista-cabeza"><span>Producto</span><span>Vendidas</span><span>Vendido</span>{ver === 'ganancias' && <><span>Costo</span><span>Ganancia</span><span></span></>}</div>
+				{r.productos.map((x: any) => {
+					const gana = x.con_costo_centavos - x.costo_centavos;
+					return (
+						<a href={x.producto_id ? `/admin/productos/${x.producto_id}` : undefined} class="lista-fila hover:bg-gray-100" data-producto>
+							<span class="flex min-w-0 items-center gap-3.5 max-md:w-full">{x.foto ? <img src={foto(x.foto)} alt="" loading="lazy" class="foto-prenda h-14 w-11 rounded-[10px]" /> : <span class="foto-prenda h-14 w-11 rounded-[10px]"></span>}<span class="truncate text-base font-bold">{x.producto}</span></span>
+							<span class="text-base font-medium">{x.unidades}<span class="md:hidden"> {x.unidades === 1 ? 'vendida' : 'vendidas'}</span></span>
+							<span class:list={['text-[17px] whitespace-nowrap', ver === 'ganancias' ? 'font-medium text-gray-500 max-md:hidden' : 'font-extrabold']}>{pesos(x.ventas_centavos)}</span>
+							{ver === 'ganancias' && (x.con_costo_centavos ? <><span class="text-base font-medium text-gray-500 max-md:hidden">{pesos(x.costo_centavos)}</span><span class:list={['text-[17px] font-extrabold whitespace-nowrap', gana < 0 && 'text-error-600']}>{signo(gana)}</span><span class="text-[15px] font-semibold text-gray-500">{parte(gana, x.con_costo_centavos)}%</span></> : <span class="chip bg-warning-50 text-warning-600 w-fit">Sin costo</span>)}
+						</a>
+					);
+				})}
+			</div>
+			{ver === 'productos' && r.marcas.length > 0 && (
+				<section class="mt-2">
+					<div class="flex min-h-11 items-center gap-3"><h2 class="flex-1 text-lg font-bold">Por marca</h2><a href={exportar('marcas')} download class="btn btn-secundario w-11 px-0!" title="Exportar por marca" aria-label="Exportar por marca"><Download class="size-[18px]" aria-hidden="true" /></a></div>
+					{r.marcas.map((x: any) => <div class="flex min-h-[53px] items-center gap-4 border-b border-gray-300"><span class="min-w-0 flex-1 truncate text-base font-bold">{x.clave}</span><span class="text-sm font-medium text-gray-500">{x.unidades} {x.unidades === 1 ? 'vendida' : 'vendidas'}</span><span class="text-base font-extrabold whitespace-nowrap">{pesos(x.ventas_centavos)}</span></div>)}
+				</section>
+			)}
+		</Fragment>
+	))}
+
+	{ver === 'caja' && (cierres.length === 0 ? <Vacio texto="Sin cierres en estas fechas"><Wallet aria-hidden="true" /></Vacio> : (
+		<Fragment>
+			<div class="flex flex-wrap gap-x-12 gap-y-4">
+				{([['Vendido en el local', pesos(enCaja.vendido)], ['Diferencia al contar', signo(enCaja.diferencia)], ['Cierres', cierres.length]] as const).map(([nombre, valor]) => <div class="flex flex-col gap-1"><span class="text-sm leading-[1.2] font-semibold text-gray-500">{nombre}</span><span class="text-[32px] leading-[1.2] font-extrabold tracking-[-0.02em] whitespace-nowrap lg:text-[40px]">{valor}</span></div>)}
+			</div>
+			<div class="flex flex-col" style="--columnas:150px 160px 160px minmax(0,1fr) 120px">
+				<div class="lista-cabeza"><span>Día</span><span>Vendido</span><span>Contaste</span><span>Resultado</span><span>Cerró</span></div>
+				{cierres.map((k) => (
+					<div class="lista-fila">
+						<span class="text-base font-bold max-md:w-full">{dia(k.cerrada_en)}</span>
+						<span class="text-[17px] font-extrabold whitespace-nowrap">{pesos(k.vendido_centavos)}</span>
+						<span class="text-base font-medium text-gray-500 max-md:hidden">{pesos(k.contado_centavos)}</span>
+						<span class="flex flex-wrap items-center gap-2.5"><ChipCierre diferencia={k.diferencia_centavos} />{k.nota && <span class="text-sm font-medium text-gray-500">{k.nota}</span>}</span>
+						<span class="truncate font-medium text-gray-500">{k.cerro}</span>
+					</div>
+				))}
+			</div>
+		</Fragment>
+	))}
 </Panel>
-<script src="../../scripts/rango-fechas.ts"></script>
+<script>
+	document.querySelector<HTMLSelectElement>('select[data-enviar]')?.addEventListener('change', (e) => (e.target as HTMLSelectElement).form!.submit());
+</script>

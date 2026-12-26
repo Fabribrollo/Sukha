@@ -37,6 +37,10 @@ Los banners traen la clave completa: `/api/imagenes/{clave}`.
 
 ### Subir y reencuadrar fotos de producto (admin)
 
+`PATCH /api/admin/productos/:id` acepta además (migración 0018) `enTienda` (booleano; `false` = se vende solo en el local: no aparece ni se puede comprar en la web) y `precioCostoCentavos` (entero o `null`; solo del panel, nunca sale en la API pública).
+
+**SKU:** las variantes nuevas llevan un código de 6 dígitos seguido (`000123`), que es también el del código de barras. La migración 0019 pasa las anteriores a ese formato. Una vez creada, la SKU no se edita.
+
 `POST /api/admin/productos/:id/imagenes` (multipart): `chico`, `mediano`, `grande` (WebP, hasta 2 MB cada uno), `colorId` y `textoAlternativo` opcionales, y, **opcionales y compatibles hacia atrás**:
 - `original`: la foto sin recortar (WebP, máx. ~2000 px, hasta 2 MB). Se guarda una sola vez en KV como `{clave}/original.webp` (+1 escritura) y **nunca se sirve a la tienda** (`/api/imagenes/…/original.webp` da 404); la fila de la foto guarda su clave en `original`.
 - `encuadre`: texto JSON `{"x":0,"y":0,"ancho":1,"alto":1}` (proporciones de la original entre 0 y 1) con el recorte que se aplicó; solo se guarda si viene `original`. Sin recorte: `{"x":0,"y":0,"ancho":1,"alto":1}`.
@@ -112,6 +116,24 @@ Datos generales y textos que se editan desde el panel.
 ```
 
 `cuotasSinInteres` es `null` si las cuotas están desactivadas. `retiro` es `null` si no se ofrece retiro en persona. `emailContacto` y `datosLegales` pueden venir vacíos: en ese caso, no mostrarlos. `comercio` son los datos que exige la ley en el pie y en los textos legales (vacío = todavía no se cargó). `contenido` trae cada texto tal como se cargó en el panel; si un texto no está, la tienda usa el original de `apps/frontend/src/lib/textos.ts`.
+
+### `GET /api/links`
+
+Página `/links` de la tienda (la de la bio de Instagram): cabecera y botones activos, en el orden del panel. Sin sesión.
+
+```json
+{
+  "nombre": "Sukhä",
+  "titulo": "Sukhä · Links",
+  "descripcion": "Ropa para mujer.",
+  "logo": "/api/imagenes/links/…/grande.webp",
+  "links": [{ "id": 3, "titulo": "Seguinos en Instagram", "url": "https://instagram.com/…", "icono": "instagram" }]
+}
+```
+
+`icono` es uno de `instagram`, `google`, `facebook`, `whatsapp`, `tiktok`, `tienda`, `ubicacion`, `email` o `personalizado`. `url` es https, `mailto:`, `tel:` o una ruta de la tienda. `logo` es el propio de la página o, si no hay, el de la tienda (`null` = nombre en texto). `titulo` vacío = usar `nombre`.
+
+Panel (con sesión): `GET /api/admin/links` (todos, incluidos los ocultos), `POST /api/admin/links`, `PATCH /api/admin/links/{id}`, `DELETE /api/admin/links/{id}`, `PUT /api/admin/links/orden` (`{ ids }`), `POST|DELETE /api/admin/links/logo`. El título y el texto de la cabecera son las claves `links_titulo` y `links_descripcion` de `PUT /api/admin/configuracion/{clave}`.
 
 ## Catálogo
 
@@ -236,7 +258,7 @@ Solo `items` es obligatorio. `metodoPago` es `mercadopago` (por defecto) o `tran
 
 ```json
 {
-  "lineas": [{ "varianteId": 40, "sku": "P12-T3-C1", "nombre": "Vestido Lino", "talle": "M", "color": "Negro", "precioCentavos": 4500000, "cantidad": 2 }],
+  "lineas": [{ "varianteId": 40, "sku": "000040", "nombre": "Vestido Lino", "talle": "M", "color": "Negro", "precioCentavos": 4500000, "cantidad": 2 }],
   "problemas": [{ "varianteId": 41, "motivo": "Vestido Lino: quedan 1.", "disponible": 1 }],
   "subtotalCentavos": 9000000,
   "descuentoCentavos": 1710000,
@@ -394,7 +416,52 @@ Todo lo que empiece con `/admin` y `/api` está reservado.
 
 ## Panel
 
-Las rutas `/api/admin/*` son del panel de administración, exigen sesión y no hacen falta para la tienda. Están listadas en `apps/backend/src/routes/admin.routes.ts`.
+Las rutas `/api/admin/*` son del panel de administración, exigen sesión y no hacen falta para la tienda. Están todas en `apps/backend/src/routes/admin.routes.ts`. En las tablas de abajo se omite el `/api/admin` del principio.
+
+### Productos, variantes y colecciones
+
+| Método y ruta | Qué hace |
+|---|---|
+| `POST /productos/lote` | Carga rápida: `{ productos: [{ nombre, categoriaId, marcaId?, materialIds?, coleccionIds?, precioCentavos, precioCostoCentavos?, enTienda?, pesoGramos?, variantes: [{ talleId?, colorId?, stock }] }] }`. Hasta 60 productos y 600 variantes; nacen como borrador |
+| `PATCH /productos` | `{ ids, enTienda }`: pone o saca varias prendas de la tienda online. Devuelve `{ cambiados }` |
+| `PUT /productos/{id}/variantes` | La tabla color × talle: `{ celdas: [{ talleId, colorId, stock, antes }], quitar: [varianteId] }`. Solo lo que cambió; `antes` es el stock que se veía, y se aplica la diferencia para no pisar una venta del medio. Una variante con ventas no se borra: deja de venderse |
+| `PUT /colecciones/{id}/productos` | `{ productoIds }`: quedan justo esas prendas |
+
+### Stock
+
+| Método y ruta | Qué hace |
+|---|---|
+| `GET /stock?ver=agotados\|pocos&q=&pagina=&producto=&ids=` | `variantes` (con SKU, stock, precio y foto), `hayMas`, `umbral` y los totales `agotados`, `pocos`, `unidades`. `q` busca por nombre, talle, color, marca o código exacto |
+| `GET /stock/movimientos?desde=&hasta=&q=&ver=local\|online\|llego\|mano&pagina=` · `.csv` | `{ movimientos, hayMas }` con fecha, qué pasó, cantidad y quién · hasta 5.000 filas para planilla |
+| `GET /stock/ultimos` | Los últimos movimientos, agrupados |
+| `POST /stock/ingresos` · `GET /stock/ingresos/ultimo` | Llegó mercadería: `{ items: [{ varianteId, cantidad }], distribuidor }`, hasta 300 prendas · lo último que llegó, para imprimir sus etiquetas |
+
+### Ventas online, cambios y clientas
+
+- `GET /pedidos?estado=&q=&desde=&pagina=&orden=viejas`: cada venta trae además `canal`, `telefono`, `reserva_vence_en`, `transporte`, `pagado_en`, `unidades` y `foto`. Una venta `pagado` puede pasar directo a `enviado` o `listo_para_retirar`.
+- `GET /solicitudes/{id}`: el pedido de cambio con cada prenda y sus otras variantes (`opciones`, con stock). `POST /solicitudes/{id}/cambio` con `{ items: [{ pedidoItemId, varianteId }] }` lo aprueba: vuelve lo que tenía, sale lo nuevo y la venta queda con la prenda nueva. `409` sin stock o si ya se resolvió.
+- `POST /clientas`: `{ nombre, telefono, email? }`. `GET /clientas` junta las de la tienda con las que dejaron el teléfono en el local (`id` es `null` en estas); `compras_online`, `compras_local`, `total_centavos`, `ultima_compra`. `GET /clientas/compras?id=&telefono=`: lo que compró en los dos lados.
+
+### Inicio y reportes
+
+- `GET /resumen?desde=`: `pendientes`, `porDia` (`online_centavos`, `local_centavos`), `fotos` de lo que hay que preparar y `reponer`.
+- `GET /reportes?desde=&hasta=&canal=online|local&antesDesde=&antesHasta=`: `totales`, `porDia`, `productos`, `pagos`, `zonas` y `marcas`, con la tienda y el local juntos o uno solo. Vendido = prendas menos descuentos, sin el envío. La ganancia usa el costo guardado en cada venta del local y, en las online, el costo de hoy del producto; `sin_costo` son las prendas que quedaron afuera por no tenerlo. `antes…` es el período con el que se compara.
+- `GET /reportes/exportar?tabla=dias|productos|pagos|zonas|marcas` con los mismos filtros.
+
+### Envíos
+
+`PUT /zonas/envio-gratis` con `{ desdeCentavos }` (`null` lo apaga) lo cambia en todas las zonas. Las zonas llevan `demora` (texto, hasta 30 letras; hoy se ve solo en el panel).
+
+### Ajustes, vendedoras y copia de seguridad
+
+| Método y ruta | Qué hace |
+|---|---|
+| `GET/POST /cuentas` · `PATCH/DELETE /cuentas/{id}` | Solo vendedoras: `{ nombre, email, contrasena, activo }`. Cambiar la contraseña o sacarle el acceso le cierra la sesión. Borrarla libera el email y conserva su nombre en las ventas |
+| `GET /medios` · `PATCH /medios/{id}` | Medios de pago del local: `{ activo }`. Siempre tiene que quedar uno |
+| `GET /copia` · `GET /copia/{tabla}?desde=` | Nombres de las tablas · sus filas de a 500. Sin sesiones ni contraseñas; tiene datos de clientas y no incluye las fotos |
+| `GET/POST /redirecciones` | Cada una trae `visitas`, que sube cuando alguien entra por la dirección vieja |
+
+Claves nuevas de `PUT /configuracion/{clave}`: `ticket_mensaje`, `ticket_ancho_mm` (58 u 80), `etiqueta_tamano` (`40x30`, `50x30` o `60x40`) y `caja_fondo_centavos` (`null` = lo que quedó en el cierre anterior). `GET /local/ventas/{id}` devuelve `ticket: { mensaje, ancho_mm }` y `GET /local/caja`, `fondo_centavos`.
 
 ### Ventas por WhatsApp e Instagram (pedido manual)
 
@@ -421,3 +488,18 @@ Las rutas `/api/admin/*` son del panel de administración, exigen sesión y no h
 ```
 
 La reserva dura `reserva_transferencia_horas` también con Mercado Pago (la clienta paga cuando ve el mensaje). La clienta paga desde `/pedido/{token}`: el detalle del pedido en el panel tiene el link para copiar o mandar por WhatsApp. Al vencer o cancelarse se libera el stock como cualquier pedido.
+
+## Cobro del local y caja (`/api/admin/local`, migraciones 0021 a 0023)
+
+Son las únicas rutas del panel que también puede usar una **vendedora** (además de `/yo`, que devuelve `rol` y, para el administrador, `ventas_pendientes` y `carritos_pendientes`, y `/logout`): abre, mueve y cierra la caja, vende y anula. Nunca devuelven costos. El resto de `/api/admin` le responde `403`. Montos en centavos.
+
+| Método y ruta | Qué hace |
+|---|---|
+| `GET /cobro` | `prendas` (con precio vigente, SKU, stock y foto; incluye las solo del local y los borradores, no las ocultas), `medios` y `caja` (o `null`) |
+| `POST /ventas` | `{ claveIdempotencia, items: [{ varianteId, cantidad, descuentoPorcentaje }], descuentoPorcentaje, pagos: [{ medioId, montoCentavos, referencia }], nombreCliente, telefonoCliente, fecha }`. Primero se resta el descuento de cada prenda y sobre eso el general (el `subtotal_centavos` guardado ya trae restados los de prenda). Los pagos (sin el vuelto) tienen que sumar justo el total. `fecha` solo para ventas de la libreta. Repetir la clave devuelve la misma venta. `409` sin caja abierta, sin stock o si no cierran los pagos |
+| `GET /ventas?pagina=&desde=&hasta=&q=` · `GET /ventas/:id` | Lista de a 50 (`ventas`, `hayMas`) con `cantidad` y `vendido_centavos` de todo el período (días de Argentina, `AAAA-MM-DD`) · detalle con ítems y pagos. El `numero` es `0001`, sin prefijo |
+| `POST /ventas/:id/anular` | `{ motivo }`. Devuelve el stock. Solo con su caja todavía abierta |
+| `GET /caja` · `POST /caja` | `{ caja, ultima }`: la abierta con el efectivo esperado, lo vendido, los medios y los movimientos (incluye las ventas en efectivo); si está cerrada, `ultima` trae lo que quedó en el cajón · abrir con `{ aperturaCentavos }` |
+| `POST /caja/movimientos` | `{ tipo: 'ingreso' \| 'egreso', montoCentavos, concepto }` |
+| `POST /caja/cerrar` | `{ contadoCentavos, dejadoCentavos, nota }`; devuelve esperado, contado y diferencia |
+| `GET /cierres?desde=&hasta=` · `GET /cierres.csv` | Cajas cerradas con vendido, esperado, contado, diferencia y quién cerró · lo mismo para planilla |

@@ -1,0 +1,21 @@
+---
+import Panel from '../../../../layouts/Panel.astro';
+import { api, leer } from '../../../../lib/api';
+
+export const prerender = false;
+const id = Number(Astro.params.id);
+const respuesta = id ? await api(Astro.request, `/api/admin/productos/${id}`) : null;
+if (!respuesta?.ok) return Astro.redirect('/admin/productos');
+const p = (await respuesta.json()) as { nombre: string };
+const { variantes } = await leer(Astro.request, `/api/admin/stock?producto=${id}`);
+---
+
+<Panel titulo={`Etiquetas de ${p.nombre}`} volver={{ href: `/admin/productos/${id}`, texto: p.nombre }} doble>
+	<div data-isla class="flex flex-1 flex-col" data-datos={JSON.stringify({ prenda: true, base: variantes.map((v: any) => ({ ...v, cantidad: v.stock })) })}></div>
+</Panel>
+
+<script>
+	import Etiquetas from '../../../../components/panel/Etiquetas';
+	import { montar } from '../../../../components/panel/montar';
+	montar(Etiquetas);
+</script>

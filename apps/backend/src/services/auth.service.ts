@@ -25,8 +25,9 @@ export async function iniciarSesion(db: Db, email: string, contrasena: string) {
 
 export async function sesionVigente(db: Db, token: string) {
   const [fila] = await db
-    .select()
+    .select({ adminId: sesion.adminId, rol: admin.rol })
     .from(sesion)
+    .innerJoin(admin, and(eq(admin.id, sesion.adminId), eq(admin.activo, 1))) // desactivar una cuenta la saca en el momento
     .where(and(eq(sesion.tokenHash, await sha256Hex(token)), gt(sesion.venceEn, new Date().toISOString())));
   return fila ?? null;
 }

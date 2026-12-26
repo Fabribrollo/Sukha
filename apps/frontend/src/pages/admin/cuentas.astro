@@ -1,0 +1,85 @@
+---
+// Vendedoras: las cuentas que pueden entrar al Punto de venta. Cada fila se abre y se edita ahí mismo; «Listo» guarda.
+import { Check, ChevronDown, Trash2, UserPlus, Users } from '@lucide/astro';
+import Vacio from '../../components/panel/Vacio.astro';
+import Panel from '../../layouts/Panel.astro';
+import { sinClave } from '../../lib/ajustes';
+import { api, leer } from '../../lib/api';
+import { dia, errorDe, hora, marcado, txt } from '../../lib/panel';
+import { diaIso } from '../../lib/periodo';
+
+export const prerender = false;
+
+let error = '';
+let conError: any = null; // lo escrito, para volver a mostrarlo si no se pudo guardar
+if (Astro.request.method === 'POST') {
+  const f = await Astro.request.formData();
+  const id = Number(f.get('id')) || 0;
+  const contrasena = String(f.get('contrasena') ?? '');
+  const datos = { nombre: txt(f, 'nombre') ?? '', email: txt(f, 'email') ?? '', activo: marcado(f, 'activo') };
+  const r =
+    f.get('accion') === 'borrar' ? await api(Astro.request, `/api/admin/cuentas/${id}`, undefined, 'DELETE')
+    : id ? await api(Astro.request, `/api/admin/cuentas/${id}`, { ...datos, contrasena: contrasena || undefined }, 'PATCH')
+    : await api(Astro.request, '/api/admin/cuentas', { ...datos, contrasena });
+  if (r.ok) return Astro.redirect(`${Astro.url.pathname}?ok`, 303);
+  error = sinClave(await errorDe(r));
+  conError = { id, ...datos };
+}
+
+const cuentas = await leer<any[]>(Astro.request, '/api/admin/cuentas');
+const entro = (iso: string | null) => {
+  if (!iso) return 'Todavía no entró';
+  const d = diaIso(Date.parse(iso));
+  return `Entró ${d === diaIso(Date.now()) ? 'hoy' : d === diaIso(Date.now() - 86_400_000) ? 'ayer' : `el ${dia(iso)}`} ${hora(iso)}`;
+};
+const filas = [...cuentas, { id: 0, nombre: '', email: '', activo: 1, nueva: true }].map((c) => (conError?.id === c.id ? { ...c, ...conError, abierta: true } : c));
+---
+
+<Panel titulo="Vendedoras" error={error} volver={{ href: '/admin/configuracion', texto: 'Ajustes' }}>
+	<button slot="acciones" type="button" data-nueva class="btn btn-primario"><UserPlus class="size-[18px]" aria-hidden="true" />Agregar vendedora</button>
+	{cuentas.length === 0 && <div data-vacio hidden={Boolean(conError)}><Vacio texto="Todavía no hay vendedoras"><Users aria-hidden="true" /></Vacio></div>}
+	<div class:list={[cuentas.length > 0 && 'border-t border-gray-300']}>
+		{filas.map((c) => (
+			<details name="vendedora" open={c.abierta} id={c.nueva ? 'nueva' : undefined} hidden={c.nueva && !c.abierta} class="group border-b border-gray-300 open:bg-gray-100">
+				<summary class="flex min-h-[84px] cursor-pointer list-none items-center gap-4 px-3 [&::-webkit-details-marker]:hidden">
+					<span class="text-brand-500 flex size-12 flex-none items-center justify-center rounded-full bg-[#ead9d1] text-xl font-extrabold" aria-hidden="true">{(c.nombre || 'N')[0].toUpperCase()}</span>
+					<span class="flex min-w-0 flex-1 flex-col lg:flex-row lg:items-center lg:gap-4">
+						<span class="min-w-0 flex-1 truncate text-lg font-bold">{c.nueva ? 'Nueva vendedora' : c.nombre}</span>
+						{!c.nueva && <span class="text-[15px] font-medium text-gray-500">{c.activo ? entro(c.ultimo_acceso_en) : 'No puede entrar'}</span>}
+					</span>
+					<span class="flex size-9 flex-none items-center justify-center rounded-xl bg-gray-100 group-open:bg-white"><ChevronDown class="size-[18px] group-open:rotate-180" aria-hidden="true" /></span>
+				</summary>
+				<form method="post" autocomplete="off" class="flex flex-col gap-4 px-3 pt-1 pb-5 lg:pl-[76px]">
+					<input type="hidden" name="id" value={c.id} />
+					<div class="grid gap-3.5 lg:grid-cols-3">
+						<label><span class="etiqueta">Nombre</span><input name="nombre" value={c.nombre} required maxlength="60" class="campo" /></label>
+						<label><span class="etiqueta">Email</span><input name="email" type="email" value={c.email} required autocomplete="off" class="campo" /></label>
+						<label><span class="etiqueta">{c.nueva ? 'Contraseña' : 'Contraseña nueva'}</span><input name="contrasena" type="password" required={c.nueva} minlength="8" maxlength="200" autocomplete="new-password" placeholder={c.nueva ? 'Al menos 8 letras o números' : undefined} class="campo" /></label>
+					</div>
+					<div class="flex flex-wrap items-center gap-2.5">
+						<label class="flex min-h-11 flex-1 cursor-pointer max-lg:basis-full items-center gap-3 text-[15px] font-semibold whitespace-nowrap"><input type="checkbox" role="switch" name="activo" checked={Boolean(c.activo)} class="interruptor" />Puede entrar</label>
+						{!c.nueva && <button type="button" data-borrar class="btn text-error-600 bg-white max-lg:flex-1"><Trash2 class="size-[18px]" aria-hidden="true" /><span>Borrar</span></button>}
+						<button class="btn btn-tinta max-lg:flex-1"><Check class="size-[18px]" aria-hidden="true" />Listo</button>
+					</div>
+				</form>
+			</details>
+		))}
+	</div>
+</Panel>
+<script>
+	const nueva = document.querySelector<HTMLDetailsElement>('#nueva')!;
+	document.querySelector('[data-nueva]')!.addEventListener('click', () => {
+		nueva.hidden = false;
+		nueva.open = true;
+		document.querySelector<HTMLElement>('[data-vacio]')?.setAttribute('hidden', '');
+		nueva.querySelector<HTMLInputElement>('[name=nombre]')!.focus();
+	});
+	// Borrar pide un segundo toque.
+	for (const b of document.querySelectorAll<HTMLButtonElement>('[data-borrar]'))
+		b.addEventListener('click', (e) => {
+			if (b.type === 'submit') return;
+			e.preventDefault();
+			b.querySelector('span')!.textContent = 'Sí, borrar';
+			Object.assign(b, { type: 'submit', name: 'accion', value: 'borrar', formNoValidate: true });
+		});
+</script>

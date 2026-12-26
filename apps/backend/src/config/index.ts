@@ -2,7 +2,7 @@ import { drizzle } from 'drizzle-orm/d1';
 import * as schema from '../db/schema';
 
 // adminId lo completa el middleware de sesión en las rutas del panel.
-export type AppEnv = { Bindings: Env; Variables: { adminId: number } };
+export type AppEnv = { Bindings: Env; Variables: { adminId: number; rol: string } };
 
 export const DIAS_SESION = 7;
 // El prefijo __Host- hace que el navegador solo la acepte con Secure, Path=/ y sin Domain:

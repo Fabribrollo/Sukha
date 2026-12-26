@@ -1,0 +1,102 @@
+---
+// Los datos que faltan cargar, de a uno (lib/ajustes.ts). En la dirección viajan los que se saltaron y cuántos se
+// completaron, para que «2 de 5» no cambie de total en el camino.
+import { ArrowLeft, ArrowRight, Check, CircleCheck, ImagePlus, SkipForward } from '@lucide/astro';
+import Panel from '../../layouts/Panel.astro';
+import { api, leer } from '../../lib/api';
+import { faltantes, linkDataFiscal, sinClave } from '../../lib/ajustes';
+import { errorDe } from '../../lib/panel';
+
+export const prerender = false;
+
+const q = Astro.url.searchParams;
+const saltados = (q.get('saltados') ?? '').split(',').filter(Boolean);
+const hechos = Math.max(0, Math.trunc(Number(q.get('hechos')) || 0));
+const ir = (s: string[], h: number) => `${Astro.url.pathname}?${new URLSearchParams({ saltados: s.join(','), hechos: String(h) })}`;
+
+let error = '';
+let escrito = '';
+if (Astro.request.method === 'POST') {
+  const f = await Astro.request.formData();
+  const clave = String(f.get('clave'));
+  escrito = String(f.get('valor') ?? '').trim();
+  if (f.get('accion') === 'saltar') return Astro.redirect(ir([...saltados, clave], hechos), 303);
+  const valor = clave === 'data_fiscal_url' ? linkDataFiscal(escrito) : clave === 'instagram' ? escrito.replace(/^@/, '') : escrito;
+  const r = await api(Astro.request, `/api/admin/configuracion/${encodeURIComponent(clave)}`, { valor }, 'PUT');
+  if (r.ok) return Astro.redirect(ir(saltados, hechos + 1), 303);
+  error = sinClave(await errorDe(r));
+}
+
+const faltan = faltantes(await leer<Record<string, unknown>>(Astro.request, '/api/admin/configuracion'));
+const quedan = faltan.filter((d) => !saltados.includes(d.clave));
+const [dato, ...despues] = quedan;
+const total = faltan.length + hechos;
+const paso = total - quedan.length + 1;
+const Icono = dato?.icono;
+---
+
+<Panel titulo="Faltan datos" libre ficha>
+	<div class="mx-auto flex w-full max-w-[560px] flex-1 flex-col gap-4 lg:py-6">
+		<header class="flex items-center gap-3.5 px-4 pt-3">
+			<a href="/admin/mas" data-volver aria-label="Volver" class="flex size-11 flex-none items-center justify-center rounded-[14px] bg-gray-100"><ArrowLeft class="size-[22px]" aria-hidden="true" /></a>
+			{dato && (
+				<>
+					<span role="img" aria-label={`Dato ${paso} de ${total}`} class="flex flex-1 gap-1.5">{Array.from({ length: total }, (_, i) => <span class:list={['h-2 flex-1 rounded-sm', i < paso ? 'bg-brand-500' : 'bg-[#e7e4dd]']}></span>)}</span>
+					<span class="text-sm font-bold text-gray-500">{paso} de {total}</span>
+				</>
+			)}
+		</header>
+		{!dato ? (
+			<section class="flex flex-1 flex-col items-start gap-3.5 px-4 pt-7">
+				<CircleCheck class="text-success-600 size-11" aria-hidden="true" />
+				<h1 class="text-4xl leading-[1.05] font-extrabold tracking-[-0.02em]">{faltan.length ? 'Listo por ahora' : 'No falta nada'}</h1>
+				{faltan.length > 0 && <p class="font-medium text-gray-500">Quedan para después: {faltan.map((d) => d.nombre).join(', ')}.</p>}
+				<div class="flex flex-wrap gap-2 pt-2">
+					{faltan.length > 0 && <a href="/admin/faltan" class="btn btn-secundario">Volver a empezar</a>}
+					<a href="/admin/configuracion" class="btn btn-tinta"><Check class="size-[18px]" aria-hidden="true" />Terminar</a>
+				</div>
+			</section>
+		) : (
+			<>
+				<section class="flex flex-col gap-3.5 px-4 pt-7 pb-3">
+					<Icono class="text-brand-500 size-11" aria-hidden="true" />
+					<h1 class="text-4xl leading-[1.05] font-extrabold tracking-[-0.02em]">{dato.pregunta}</h1>
+					<p id="ayuda" class="text-base leading-[1.2] font-medium text-gray-500">{dato.ayuda}</p>
+					{dato.clave === 'logo_clave' ? (
+						<form data-subida="/api/admin/logo" data-auto data-tamanos='{"logo":600}' class="flex flex-col gap-2">
+							<label class="flex min-h-[68px] cursor-pointer items-center justify-center gap-3 rounded-[18px] border-2 border-gray-900 text-xl font-bold focus-within:ring-3 focus-within:ring-gray-900/10">
+								<ImagePlus class="size-6" aria-hidden="true" />Elegir la imagen
+								<input type="file" name="foto" accept="image/*" required class="sr-only" />
+							</label>
+							<p data-estado class="text-sm text-gray-500" role="status"></p>
+						</form>
+					) : (
+						<form method="post" id="dato" autocomplete="off">
+							<input type="hidden" name="clave" value={dato.clave} />
+							<input name="valor" required autofocus aria-label={dato.nombre} aria-describedby="ayuda" type={dato.teclado === 'email' ? 'email' : 'text'} inputmode={dato.teclado} placeholder={dato.ejemplo} value={escrito} class="min-h-[68px] w-full rounded-[18px] border-2 border-gray-900 bg-white px-[18px] text-[clamp(18px,6vw,26px)] font-bold placeholder:text-gray-400 focus:border-gray-900 focus:ring-3 focus:ring-gray-900/10" />
+						</form>
+					)}
+					{error && <p role="alert" class="bg-error-50 text-error-600 rounded-[14px] px-4 py-3 font-semibold">{error}</p>}
+				</section>
+				{despues.length > 0 && (
+					<div class="px-4">
+						<h2 class="text-sm font-bold text-gray-500">Después</h2>
+						<ul>{despues.map((d) => <li class="flex min-h-14 items-center gap-3.5 border-b border-gray-300 text-base font-medium"><d.icono class="size-[22px] flex-none text-gray-500" aria-hidden="true" />{d.nombre}</li>)}</ul>
+					</div>
+				)}
+				<div class="sticky bottom-[var(--barra-celular)] mt-auto flex gap-2 border-t border-gray-300 bg-white px-4 pt-3 pb-5 lg:bottom-0">
+					<form method="post" class:list={[dato.clave === 'logo_clave' && 'flex-1']}>
+						<input type="hidden" name="accion" value="saltar" /><input type="hidden" name="clave" value={dato.clave} />
+						<button class="btn btn-secundario min-h-14 w-full rounded-[14px]"><SkipForward class="size-[18px]" aria-hidden="true" />Saltar</button>
+					</form>
+					{dato.clave !== 'logo_clave' && <button form="dato" class="flex min-h-14 flex-1 cursor-pointer items-center justify-center gap-2.5 rounded-2xl bg-gray-900 text-[17px] font-bold text-white hover:bg-gray-800"><ArrowRight class="size-[22px]" aria-hidden="true" />Siguiente</button>}
+				</div>
+			</>
+		)}
+	</div>
+</Panel>
+<script src="../../scripts/fotos.ts"></script>
+<script>
+	// En la computadora no hay «Más»: se vuelve a Ajustes.
+	if (matchMedia('(min-width: 1024px)').matches) document.querySelector<HTMLAnchorElement>('[data-volver]')!.href = '/admin/configuracion';
+</script>

@@ -1,0 +1,66 @@
+# Push a `staging` -> publica staging. Push a `main` -> publica producción (con aprobación si el entorno `production` la pide).
+# Las migraciones NO se aplican acá: van con "Migrar base" (migrar.yml). Si hay migraciones pendientes, el deploy se corta.
+name: Deploy
+
+on:
+  push:
+    branches: [staging, main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    env: # los tests no necesitan Cloudflare
+      CLOUDFLARE_API_TOKEN: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run check
+      - run: npm test -w @sukha/backend
+
+  staging:
+    if: github.ref_name == 'staging'
+    needs: tests
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Cortar si faltan migraciones
+        working-directory: apps/backend
+        run: |
+          npx wrangler d1 migrations list sukha-staging --env staging --remote | tee /tmp/m.txt
+          grep -q "No migrations to apply" /tmp/m.txt || { echo "::error::Hay migraciones pendientes en staging. Corré 'Migrar base' primero."; exit 1; }
+      - run: npm run deploy:staging -w @sukha/backend
+      - run: npm run deploy:staging -w @sukha/frontend
+
+  produccion:
+    if: github.ref_name == 'main'
+    needs: tests
+    runs-on: ubuntu-latest
+    environment: production # en Settings > Environments: "Required reviewers" = vos, para aprobar a mano
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Cortar si faltan migraciones
+        working-directory: apps/backend
+        run: |
+          npx wrangler d1 migrations list sukha --remote | tee /tmp/m.txt
+          grep -q "No migrations to apply" /tmp/m.txt || { echo "::error::Hay migraciones pendientes en producción. Corré 'Migrar base' primero."; exit 1; }
+      # Backend primero: el frontend lo llama por service binding.
+      - run: npm run deploy -w @sukha/backend
+      - run: npm run deploy -w @sukha/frontend

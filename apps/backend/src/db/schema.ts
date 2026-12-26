@@ -50,6 +50,10 @@ export const producto = sqliteTable("producto", {
 	pesoGramos: integer("peso_gramos"),
 	destacado: integer().default(0).notNull(),
 	estado: text().default("borrador").notNull(),
+	// 0 = se vende solo en el local: no aparece en la web.
+	enTienda: integer("en_tienda").default(1).notNull(),
+	// Solo del panel, nunca en la API pública.
+	precioCostoCentavos: integer("precio_costo_centavos"),
 	creadoEn: text("creado_en").default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 	actualizadoEn: text("actualizado_en").default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 },
@@ -134,6 +138,7 @@ export const redireccion = sqliteTable("redireccion", {
 	hacia: text().notNull(),
 	tipo: integer().default(301).notNull(),
 	automatica: integer().default(0).notNull(),
+	visitas: integer().default(0).notNull(),
 	creadoEn: text("creado_en").default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 });
 
@@ -156,6 +161,7 @@ export const zonaEnvio = sqliteTable("zona_envio", {
 	modalidad: text({ enum: ["domicilio", "sucursal"] }).notNull(),
 	precioCentavos: integer("precio_centavos").notNull(),
 	gratisDesdeCentavos: integer("gratis_desde_centavos"),
+	demora: text(),
 	activa: integer().default(1).notNull(),
 },
 (table) => [
@@ -196,6 +202,16 @@ export const promocion = sqliteTable("promocion", {
 	desde: text(),
 	hasta: text(),
 	activa: integer().default(1).notNull(),
+	creadoEn: text("creado_en").default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
+});
+
+export const link = sqliteTable("link", {
+	id: integer().primaryKey(),
+	titulo: text().notNull(),
+	url: text().notNull(),
+	icono: text({ enum: ["instagram", "google", "facebook", "whatsapp", "tiktok", "tienda", "ubicacion", "email", "personalizado"] }).default("personalizado").notNull(),
+	orden: integer().default(0).notNull(),
+	activo: integer().default(1).notNull(),
 	creadoEn: text("creado_en").default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 });
 
@@ -330,6 +346,8 @@ export const admin = sqliteTable("admin", {
 	nombre: text().notNull(),
 	hashContrasena: text("hash_contrasena").notNull(),
 	activo: integer().default(1).notNull(),
+	rol: text({ enum: ["administrador", "vendedora"] }).default("administrador").notNull(),
+	borrada: integer().default(0).notNull(),
 	ultimoAccesoEn: text("ultimo_acceso_en"),
 	creadoEn: text("creado_en").default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 },
@@ -362,6 +380,7 @@ export const movimientoStock = sqliteTable("movimiento_stock", {
 	id: integer().primaryKey(),
 	varianteId: integer("variante_id").notNull().references(() => variante.id),
 	pedidoId: integer("pedido_id").references(() => pedido.id),
+	ventaLocalId: integer("venta_local_id"), // venta_local y caja se consultan en SQL (services/local.service.ts)
 	adminId: integer("admin_id").references(() => admin.id),
 	tipo: text().notNull(),
 	cantidad: integer().notNull(),

@@ -1,4 +1,4 @@
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { Db } from '../config';
 import { categoria, coleccion, promocion } from '../db/schema';
@@ -40,6 +40,8 @@ export async function listarPromociones(db: Db) {
       activa: promocion.activa,
       categoria: categoria.nombre,
       coleccion: coleccion.nombre,
+      // Solo se puede contar el 2x1 y el 3x2: la liquidación ya viene en el precio de cada prenda.
+      ventas: sql<number>`(SELECT count(*) FROM pedido_descuento WHERE tipo = 'promo' AND descripcion = 'Promo ' || ${promocion.nombre})`,
     })
     .from(promocion)
     .leftJoin(categoria, eq(categoria.id, promocion.categoriaId))

@@ -1,0 +1,40 @@
+---
+// El resto del menú, en el celular: la barra de abajo solo tiene Inicio, Ventas, Productos y Más.
+import { ChevronRight, ClipboardList, LogOut } from '@lucide/astro';
+import Panel from '../../layouts/Panel.astro';
+import { cuantosFaltan, faltantes } from '../../lib/ajustes';
+import { leer } from '../../lib/api';
+import { gruposPara } from '../../lib/menu-panel';
+
+export const prerender = false;
+const admin = Astro.locals.admin;
+const faltan = admin.rol === 'administrador' ? faltantes(await leer<Record<string, unknown>>(Astro.request, '/api/admin/configuracion')).length : 0;
+const enLaBarra = ['/admin/pedidos', '/admin/productos'];
+---
+
+<Panel titulo="Más">
+	<form slot="acciones" method="post" action="/admin/login">
+		<input type="hidden" name="accion" value="salir" />
+		<button class="flex size-11 cursor-pointer items-center justify-center rounded-[14px] bg-gray-100" title="Cerrar sesión" aria-label="Cerrar sesión"><LogOut class="size-[22px]" aria-hidden="true" /></button>
+	</form>
+	{faltan > 0 && (
+		<a href="/admin/faltan" class="bg-warning-50 text-warning-600 flex items-center gap-3.5 rounded-[20px] px-[18px] py-4">
+			<ClipboardList class="size-[30px] flex-none" aria-hidden="true" />
+			<span class="flex flex-1 flex-col gap-[3px]"><b class="text-xl leading-[1.2] font-extrabold">{cuantosFaltan(faltan)}</b><span class="text-sm leading-[1.2] font-medium">para la tienda y los textos legales</span></span>
+			<ChevronRight class="size-[22px] flex-none" aria-hidden="true" />
+		</a>
+	)}
+	{gruposPara(admin.rol).map((g) => (
+		<section class="flex flex-col gap-2.5">
+			<h2 class="text-base font-bold">{g.nombre}</h2>
+			<div class="grid grid-cols-3 gap-2.5">
+				{g.items.filter((e) => !enLaBarra.includes(e.href)).map((e) => (
+					<a href={e.href} class="relative flex min-h-[92px] flex-col items-center justify-center gap-2 rounded-[18px] bg-gray-100 text-center text-sm font-semibold">
+						<e.icono class="size-[26px]" aria-hidden="true" />{e.nombre}
+						{e.numero && admin[e.numero] ? <span class="menu-numero absolute top-2.5 right-2.5">{admin[e.numero]}</span> : null}
+					</a>
+				))}
+			</div>
+		</section>
+	))}
+</Panel>

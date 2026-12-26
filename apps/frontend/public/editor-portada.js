@@ -5,9 +5,9 @@
   estilo.textContent = `
     [data-seccion]{position:relative;cursor:pointer}
     [data-seccion]>*{pointer-events:none}
-    [data-seccion]:hover{outline:2px dashed #465fff;outline-offset:-2px}
-    [data-seccion].sel{outline:3px solid #465fff;outline-offset:-3px}
-    [data-seccion].sel::before,[data-seccion]:hover::before{content:attr(data-etiqueta);position:absolute;top:8px;left:8px;z-index:20;background:#465fff;color:#fff;font:600 12px/1 system-ui,sans-serif;padding:6px 10px;border-radius:999px}
+    [data-seccion]:hover{outline:2px dashed #9c3d22;outline-offset:-2px}
+    [data-seccion].sel{outline:3px solid #9c3d22;outline-offset:-3px}
+    [data-seccion].sel::before,[data-seccion]:hover::before{content:attr(data-etiqueta);position:absolute;top:8px;left:8px;z-index:20;background:#9c3d22;color:#fff;font:600 12px/1 system-ui,sans-serif;padding:6px 10px;border-radius:999px}
     header,footer{pointer-events:none}`;
   document.head.append(estilo);
 

@@ -19,7 +19,8 @@ E2E_CLAVE_STAGING=...    # el mismo usuario en staging
 ```
 
 - `tienda.test.mjs`: portada, páginas fijas, categoría, filtros, ficha con cotizador, carrito, checkout con envío y con retiro, código postal inválido, transferencia, Mercado Pago hasta la preferencia (corta la salida a Mercado Pago: no se paga nada), seguimiento y link de carrito recuperado. Compra con `e2e-navegador@sukha.test` y al terminar cancela esos pedidos y los borra de la base, junto con la clienta y el carrito abandonado.
-- `panel.test.mjs`: login, cada pantalla sin errores, modales de alta, alta y borrado de un producto, redirecciones, reportes, emails, portada con arrastre de secciones (solo en local, para no pisar un borrador real) y cierre de sesión.
+- `panel.test.mjs`: login, cada pantalla sin errores, emails, portada con arrastre de secciones (solo en local, para no pisar un borrador real) y cierre de sesión.
+- `*-panel.check.mjs`: cada parte del panel de punta a punta, solo contra la base local (`node tests/navegador/ficha-panel.check.mjs`, desde la raíz). `cobro-panel` se corre solo: su limpieza ocupa la base.
 
 En otra compu sin Edge: `NAVEGADOR=chrome npm test`.
 

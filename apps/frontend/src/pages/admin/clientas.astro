@@ -1,56 +1,130 @@
 ---
-import { BellRing, Download, Phone, ShoppingBag, Users } from '@lucide/astro';
-import Insignia from '../../components/panel/Insignia.astro';
-import Metrica from '../../components/panel/Metrica.astro';
-import Tarjeta from '../../components/panel/Tarjeta.astro';
+// Clientas de la tienda y del local, juntas por el teléfono. Al tocar una, al lado se ve todo lo que compró.
+import { ArrowLeft, Download, Globe, GlobeOff, Mail, MessageCircle, Store, UserPlus, Users, X } from '@lucide/astro';
+import Buscador from '../../components/panel/Buscador.astro';
+import Campo from '../../components/panel/Campo.astro';
+import Filtros from '../../components/panel/Filtros.astro';
+import Paginas from '../../components/panel/Paginas.astro';
 import Vacio from '../../components/panel/Vacio.astro';
 import Panel from '../../layouts/Panel.astro';
-import { leer } from '../../lib/api';
-import { dia, pesos } from '../../lib/panel';
+import { api, leer } from '../../lib/api';
+import { dia, errorDe, foto, pesos, txt } from '../../lib/panel';
+import { sinEmail, telefonoWhatsapp } from '../../../../backend/src/compartido';
 
 export const prerender = false;
 
-const clientas = await leer<any[]>(Astro.request, '/api/admin/clientas');
-const suscriptas = clientas.filter((c) => c.acepta_novedades).length;
-const compradoras = clientas.filter((c) => c.pedidos > 0).length;
+let error = '';
+if (Astro.request.method === 'POST') {
+  const f = await Astro.request.formData();
+  const r = await api(Astro.request, '/api/admin/clientas', { nombre: txt(f, 'nombre'), telefono: txt(f, 'telefono'), email: txt(f, 'email') });
+  if (r.ok) return Astro.redirect(`/admin/clientas?clienta=${((await r.json()) as { id: number }).id}&ok`, 303);
+  error = await errorDe(r);
+}
+
+const s = Astro.url.searchParams;
+const q = s.get('q')?.trim() ?? '';
+const ver = ['compraron', 'novedades'].includes(s.get('ver') ?? '') ? s.get('ver')! : '';
+const todas = (await leer<any[]>(Astro.request, '/api/admin/clientas')).map((c) => ({ ...c, email: c.email && !sinEmail(c.email) ? c.email : null, clave: c.id ? String(c.id) : `t${c.telefono}`, compras: c.compras_online + c.compras_local }));
+const normal = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const numeros = q.replace(/\D/g, '');
+const halladas = q ? todas.filter((c) => normal(`${c.nombre ?? ''} ${c.email ?? ''}`).includes(normal(q)) || (numeros.length > 2 && (c.telefono ?? '').replace(/\D/g, '').includes(numeros))) : todas;
+const pasa = { '': () => true, compraron: (c: any) => c.compras > 0, novedades: (c: any) => c.acepta_novedades } as Record<string, (c: any) => boolean>;
+const lista = halladas.filter(pasa[ver]);
+const POR_PAGINA = 50;
+const pagina = Math.max(1, Number(s.get('pagina')) || 1);
+const visibles = lista.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
+
+// En la computadora se ve la primera; en el celular, solo si se la tocó.
+const tocada = todas.find((c) => c.clave === s.get('clienta'));
+const c = tocada ?? visibles[0];
+const compras = c?.compras ? await leer<any[]>(Astro.request, `/api/admin/clientas/compras?${new URLSearchParams({ id: String(c.id ?? 0), telefono: c.compras_local ? c.telefono : '' })}`) : [];
+const link = (clave: string) => {
+  const n = new URLSearchParams(s);
+  n.delete('ok');
+  if (clave) n.set('clienta', clave); else n.delete('clienta');
+  return `?${n}`;
+};
+const inicial = (x: any) => (x.nombre ?? x.email ?? '?').trim()[0].toUpperCase();
+const wa = c && telefonoWhatsapp(c.telefono ?? '');
+const columnas = 'lg:grid lg:grid-cols-[minmax(0,1fr)_110px_130px_120px] lg:gap-4';
 ---
 
-<Panel titulo="Clientas">
-	<a slot="acciones" class="btn btn-secundario" href="/api/admin/clientas/exportar"><Download class="size-4" aria-hidden="true" />Exportar</a>
+<Panel titulo="Clientas" hoja={450} error={error}>
+	<Fragment slot="acciones">
+		<a class="btn btn-secundario max-lg:w-11 max-lg:px-0!" href="/api/admin/clientas/exportar" title="Exportar" aria-label="Exportar"><Download class="size-[18px]" aria-hidden="true" /><span class="max-lg:hidden">Exportar</span></a>
+		<button type="button" data-alta="alta-clienta" class="btn btn-primario"><UserPlus class="size-[18px]" aria-hidden="true" /><span>Nueva<span class="max-lg:hidden"> clienta</span></span></button>
+	</Fragment>
 
-	<div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-		<Metrica etiqueta="Clientas" valor={clientas.length}><Users aria-hidden="true" /></Metrica>
-		<Metrica etiqueta="Compraron" valor={compradoras}><ShoppingBag aria-hidden="true" /></Metrica>
-		<Metrica etiqueta="Reciben novedades" valor={suscriptas}><BellRing aria-hidden="true" /></Metrica>
-	</div>
-
-	<Tarjeta alRas>
-		{clientas.length === 0 ? <Vacio texto="Todavía no hay clientas"><Users aria-hidden="true" /></Vacio> : (
-			<div class="overflow-x-auto">
-				<table class="min-w-full">
-					<thead class="border-b border-gray-100"><tr><th class="th">Clienta</th><th class="th">Contacto</th><th class="th num">Compras</th><th class="th num">Total</th></tr></thead>
-					<tbody class="divide-y divide-gray-100">
-						{clientas.map((c) => (
-							<tr class="hover:bg-gray-50">
-								<td class="td">
-									<a href={`/admin/pedidos?q=${encodeURIComponent(c.email)}`} class="flex items-center gap-3">
-										<span class="bg-brand-50 text-brand-600 flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold">{(c.nombre ?? c.email)[0].toUpperCase()}</span>
-										<span class="min-w-0"><span class="hover:text-brand-500 font-medium text-gray-800">{c.nombre ?? c.email}</span><br /><span class="text-theme-xs text-gray-500">{c.nombre ? c.email : ''} {c.nombre ? '·' : ''} desde {dia(c.creado_en)}</span></span>
-									</a>
-								</td>
-								<td class="td">
-									<span class="flex items-center gap-2">
-										{c.telefono && <a href={`tel:${c.telefono}`} class="btn-icono size-8" title={c.telefono} aria-label={`Llamar al ${c.telefono}`}><Phone class="size-4" aria-hidden="true" /></a>}
-										{c.acepta_novedades ? <Insignia color="violeta"><BellRing aria-hidden="true" />Novedades</Insignia> : ''}
-									</span>
-								</td>
-								<td class="td num">{c.pedidos}</td>
-								<td class="td num font-medium text-gray-800">{pesos(c.total_centavos)}</td>
-							</tr>
-						))}
-					</tbody>
-				</table>
+	<Buscador texto="Nombre, teléfono o email" q={q} conservar={{ ver }} class={tocada ? 'flex-none max-lg:hidden' : 'flex-none'} />
+	<div class:list={['contents', tocada && 'max-lg:hidden']}>
+		<Filtros etiqueta="Filtrar clientas" ver={ver} opciones={[['', 'Todas', halladas.length], ['compraron', 'Compraron', halladas.filter(pasa.compraron).length], ['novedades', 'Reciben novedades', halladas.filter(pasa.novedades).length]]} />
+		{visibles.length === 0 ? <Vacio texto={q ? 'Ninguna clienta coincide' : 'Todavía no hay clientas'}><Users aria-hidden="true" /></Vacio> : (
+			<div>
+				<div class:list={[columnas, 'hidden min-h-[38px] items-center px-3 text-[13px] font-semibold text-gray-500']}><span>Clienta</span><span>Compró en</span><span>Última vez</span><span class="text-right">Gastó</span></div>
+				{visibles.map((x) => (
+					<a href={link(x.clave)} data-clienta aria-current={x.clave === c?.clave ? 'true' : undefined} class:list={[columnas, 'flex min-h-[72px] items-center gap-3 border-t border-gray-300 py-1.5 last:border-b hover:bg-gray-100 lg:px-3 lg:aria-[current=true]:bg-gray-100']}>
+						<span class="flex min-w-0 flex-1 items-center gap-3.5">
+							<span class="text-brand-500 flex size-11 flex-none items-center justify-center rounded-full bg-[#ead9d1] text-[17px] font-extrabold">{inicial(x)}</span>
+							<span class="flex min-w-0 flex-col gap-[3px]"><span class="truncate text-base leading-[1.2] font-bold">{x.nombre ?? x.email}</span><span class="truncate text-sm leading-[1.2] font-medium text-gray-500">{x.telefono ?? x.email}</span></span>
+						</span>
+						<span class="flex gap-2.5">
+							<Store class:list={['size-[19px]', !x.compras_local && 'text-[#a39d92]']} aria-label={x.compras_local ? 'Compró en el local' : 'No compró en el local'} />
+							{x.compras_online ? <Globe class="size-[19px]" aria-label="Compró en la tienda online" /> : <GlobeOff class="size-[19px] text-[#a39d92]" aria-label="No compró en la tienda online" />}
+						</span>
+						<span class="text-[15px] leading-[1.2] font-medium text-gray-500 max-lg:hidden">{dia(x.ultima_compra)}</span>
+						<span class="text-right text-[17px] leading-[1.2] font-extrabold whitespace-nowrap">{x.compras > 0 && pesos(x.total_centavos)}</span>
+					</a>
+				))}
 			</div>
 		)}
-	</Tarjeta>
+		<Paginas pagina={pagina} hayMas={lista.length > pagina * POR_PAGINA} antes="Anteriores" despues="Siguientes" />
+	</div>
+
+	{c && (
+		<div slot="hoja" class:list={['flex flex-col gap-4', !tocada && 'max-lg:hidden']} data-detalle>
+			<a href={link('')} class="btn btn-secundario w-fit lg:hidden"><ArrowLeft class="size-[18px]" aria-hidden="true" />Todas</a>
+			<div class="flex flex-col gap-3.5 rounded-[20px] bg-gray-100 p-[22px]">
+				<div class="flex items-center gap-4">
+					<span class="text-brand-500 flex size-[60px] flex-none items-center justify-center rounded-full bg-[#ead9d1] text-2xl font-extrabold">{inicial(c)}</span>
+					<span class="flex min-w-0 flex-col gap-[3px]"><span class="text-[22px] leading-[1.2] font-bold break-words">{c.nombre ?? c.email}</span><span class="text-sm leading-[1.2] font-medium break-all text-gray-500">{[c.telefono, c.nombre && c.email].filter(Boolean).join(' · ')}</span></span>
+				</div>
+				{c.compras > 0 && <span class="text-[42px] leading-[1.2] font-extrabold tracking-[-0.03em]">{pesos(c.total_centavos)}</span>}
+				<span class="text-[15px] leading-[1.2] font-medium text-gray-500">{c.compras ? `en ${c.compras} ${c.compras === 1 ? 'compra' : 'compras'}` : 'Todavía no compró'}{c.acepta_novedades ? ' · recibe novedades' : ''}</span>
+				{(wa || c.email) && (
+					<div class="flex gap-2.5">
+						{wa && <a href={`https://wa.me/${wa}`} target="_blank" rel="noopener" class="btn bg-success-500 hover:bg-success-600 text-white"><MessageCircle class="size-[18px]" aria-hidden="true" />WhatsApp</a>}
+						{c.email && <a href={`mailto:${c.email}`} class="btn bg-white hover:bg-gray-50"><Mail class="size-[18px]" aria-hidden="true" />Email</a>}
+					</div>
+				)}
+			</div>
+			{compras.length > 0 && (
+				<Fragment>
+					<h2 class="flex min-h-9 items-center text-lg font-bold">Lo que compró</h2>
+					<ul class="-mt-2">
+						{compras.map((v) => (
+							<li>
+								<a href={v.canal === 'online' ? `/admin/pedidos/${v.id}` : `/admin/ventas-local?venta=${v.id}`} class="flex items-center gap-3.5 border-b border-gray-300 py-2.5 hover:bg-gray-100">
+									{v.foto ? <img src={foto(v.foto)} alt="" class="foto-prenda h-14 w-11 rounded-[10px]" /> : <span class="foto-prenda h-14 w-11 rounded-[10px]"></span>}
+									<span class="flex min-w-0 flex-1 flex-col gap-[3px]"><span class="truncate text-base leading-[1.2] font-bold">{v.nombre}{v.prendas > 1 && ` y ${v.prendas - 1} más`}</span><span class="text-sm leading-[1.2] font-medium text-gray-500">{dia(v.fecha)} · {v.canal === 'online' ? 'Online' : 'Local'}</span></span>
+									<span class="text-base leading-[1.2] font-extrabold whitespace-nowrap">{pesos(v.total_centavos)}</span>
+								</a>
+							</li>
+						))}
+					</ul>
+				</Fragment>
+			)}
+		</div>
+	)}
+
+	<dialog id="alta-clienta" data-abrir={error ? '' : undefined} class="m-auto w-[calc(100%-2rem)] max-w-md rounded-[22px] p-0 backdrop:bg-gray-900/50" aria-labelledby="alta-clienta-titulo">
+		<form method="post" class="flex flex-col gap-4 p-5 sm:p-6">
+			<div class="flex items-center justify-between gap-3"><h2 id="alta-clienta-titulo" class="text-lg font-bold">Nueva clienta</h2><button type="button" data-cerrar class="btn-icono" title="Cerrar" aria-label="Cerrar"><X class="size-5" aria-hidden="true" /></button></div>
+			<Campo etiqueta="Nombre" nombre="nombre" required maxlength="120" autocomplete="off" />
+			<Campo etiqueta="WhatsApp" nombre="telefono" tipo="tel" required maxlength="25" autocomplete="off" />
+			<Campo etiqueta="Email (opcional)" nombre="email" tipo="email" maxlength="120" autocomplete="off" />
+			<button class="btn btn-primario">Guardar</button>
+		</form>
+	</dialog>
 </Panel>
+
+<script src="../../scripts/alta.ts"></script>

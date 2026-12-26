@@ -1,0 +1,18 @@
+---
+// Fila de filtros con su número («Todos 190 | Agotados 8»). Cada uno es un link que cambia ?ver=.
+interface Props { opciones: (readonly [ver: string, nombre: string, n?: number])[]; ver: string; etiqueta: string }
+const { opciones, ver, etiqueta } = Astro.props;
+const link = (v: string) => {
+  const s = new URLSearchParams(Astro.url.searchParams);
+  s.delete('pagina');
+  if (v) s.set('ver', v); else s.delete('ver');
+  return `?${s}`;
+};
+---
+<nav aria-label={etiqueta} class="flex flex-none gap-2 overflow-x-auto max-lg:-mx-4 max-lg:px-4">
+	{opciones.map(([v, nombre, n]) => (
+		<a href={link(v)} aria-current={v === ver ? 'true' : undefined} class:list={['flex min-h-11 flex-none items-center gap-2 rounded-xl px-4 text-[15px] font-semibold whitespace-nowrap', v === ver ? 'bg-gray-900 text-white' : 'bg-gray-100 hover:bg-[#ebe8e2]']}>
+			{nombre}{n !== undefined && <span class:list={['font-medium', v !== ver && 'text-gray-500']}>{n}</span>}
+		</a>
+	))}
+</nav>

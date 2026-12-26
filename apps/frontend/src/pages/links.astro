@@ -1,0 +1,66 @@
+---
+// Página de links de la tienda (la que se pone en la bio de Instagram): logo, un texto y los botones que se cargan en el panel
+// (Configuración → Links). Es una página sola, sin menú ni pie, hecha para abrirse desde el celular.
+import '../styles/tienda.css';
+import IconoLink from '../components/tienda/IconoLink.astro';
+import { canonica, linksDeLaTienda } from '../lib/tienda';
+
+export const prerender = false;
+
+const pagina = await linksDeLaTienda(Astro.request);
+const titulo = pagina.titulo || pagina.nombre;
+const externo = (url: string) => /^https?:/i.test(url);
+---
+
+<!doctype html>
+<html lang="es-AR">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,300..700&family=Figtree:wght@300..700&display=swap" />
+		<title>{titulo}</title>
+		<meta name="description" content={pagina.descripcion || `Todos los links de ${pagina.nombre}.`} />
+		<link rel="canonical" href={canonica(Astro.url)} />
+		<link rel="icon" href="/favicon.svg" />
+		<meta property="og:title" content={titulo} />
+		<meta property="og:type" content="website" />
+		<meta property="og:locale" content="es_AR" />
+		{pagina.logo && <meta property="og:image" content={new URL(pagina.logo, Astro.url.origin).toString()} />}
+	</head>
+	<body class="flex min-h-screen flex-col items-center px-5 py-12 md:py-16">
+		<main class="flex w-full max-w-md flex-1 flex-col items-center text-center">
+			{
+				pagina.logo ? (
+					<img src={pagina.logo} alt={pagina.nombre} class="mb-8 h-20 w-auto max-w-[14rem] object-contain md:h-24" />
+				) : (
+					<p class="font-serif mb-8 text-2xl tracking-[0.42em] md:text-3xl" aria-label={pagina.nombre}>{pagina.nombre.toUpperCase()}</p>
+				)
+			}
+			{/* Solo el logo es visible; el título va en la pestaña del navegador y, oculto, para lectores de pantalla. */}
+			<h1 class="sr-only">{titulo}</h1>
+			{pagina.descripcion && <p class="text-suave text-sm leading-relaxed text-pretty">{pagina.descripcion}</p>}
+
+			<ul class="mt-9 flex w-full flex-col gap-3">
+				{
+					pagina.links.map((l) => (
+						<li>
+							<a
+								href={l.url}
+								target={externo(l.url) ? '_blank' : undefined}
+								rel={externo(l.url) ? 'noopener noreferrer' : undefined}
+								class="border-linea bg-gris rounded-tienda hover:bg-arena hover:border-texto/40 grid min-h-14 grid-cols-[1.5rem_1fr_1.5rem] items-center gap-3 border px-4 py-3 text-sm font-medium transition-colors"
+							>
+								<IconoLink icono={l.icono} class="size-5" />
+								<span class="text-pretty">{l.titulo}</span>
+							</a>
+						</li>
+					))
+				}
+			</ul>
+			{pagina.links.length === 0 && <p class="text-suave mt-9 text-sm">Muy pronto vas a encontrar acá nuestros links.</p>}
+		</main>
+		<footer class="text-suave mt-12 text-xs tracking-wide">{pagina.nombre}</footer>
+	</body>
+</html>

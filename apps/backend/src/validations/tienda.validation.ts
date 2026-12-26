@@ -16,9 +16,11 @@ export const NuevaZona = z.object({
   modalidad: z.enum(['domicilio', 'sucursal']),
   precioCentavos: centavos,
   gratisDesdeCentavos: centavos.positive().nullish(),
+  demora: texto(30).nullish(),
   activa: booleano.optional(),
 });
 export const EdicionZona = NuevaZona.partial();
+export const EnvioGratis = z.object({ desdeCentavos: centavos.positive().nullable() });
 
 const cp = z.number().int().min(1000).max(9999);
 export const NuevoRango = z
@@ -129,6 +131,10 @@ export const CONFIGURACION = {
     .default({}),
   // Logo de la tienda: clave del archivo en KV (vacío = se usa el nombre en texto).
   logo_clave: z.string().trim().max(80).default(''),
+  // Página /links: título y texto de la cabecera (vacío = el nombre de la tienda / sin texto) y logo propio (vacío = el de la tienda).
+  links_titulo: z.string().trim().max(60).default(''),
+  links_descripcion: z.string().trim().max(200).default(''),
+  links_logo_clave: z.string().trim().max(80).default(''),
   // Favicon (el iconito de la pestaña) y nombre de la tienda en el título de cada página.
   favicon_clave: z.string().trim().max(80).default(''),
   titulo_tienda: z.string().trim().min(1).max(60).default('Sukhä'),
@@ -143,6 +149,11 @@ export const CONFIGURACION = {
   instagram: z.string().trim().regex(/^[A-Za-z0-9._]{0,30}$/, 'solo el nombre de usuario, sin @').default(''),
   // Con este stock o menos, la ficha muestra "últimas unidades".
   ultimas_unidades_umbral: z.number().int().min(0).max(100).default(3),
+  // Punto de venta: lo que dice el ticket y el ancho del papel, el tamaño de las etiquetas (ancho × alto en mm) y la plata con la que se abre la caja (null = la que quedó en el cierre anterior).
+  ticket_mensaje: z.string().trim().max(200).default('¡Gracias por tu compra!'),
+  ticket_ancho_mm: z.union([z.literal(58), z.literal(80)]).default(80),
+  etiqueta_tamano: z.enum(['40x30', '50x30', '60x40']).default('40x30'),
+  caja_fondo_centavos: z.number().int().min(0).max(100_000_000_00).nullable().default(null),
 } as const;
 export type ClaveConfig = keyof typeof CONFIGURACION;
 export type Configuracion = { [K in ClaveConfig]: z.infer<(typeof CONFIGURACION)[K]> };
@@ -280,6 +291,9 @@ export const EdicionPedido = z.object({
   notaInterna: textoOpcional(1000).optional(),
 });
 
+// Clienta cargada desde el panel: el email es opcional, como en las ventas a mano.
+export const NuevaClienta = z.object({ nombre: contacto.nombre, telefono: contacto.telefono, email: contacto.email.nullish() });
+
 // Venta cargada a mano (WhatsApp, Instagram): como un pedido de la tienda, pero sin DNI ni señuelo, con el email opcional
 // y con el envío y un descuento que se pueden poner a mano. `pagado`: ya pagó (transferencia o efectivo en el local).
 export const NuevaVentaManual = z
@@ -307,6 +321,8 @@ export const NuevaSolicitud = z.object({
   items: z.array(z.object({ pedidoItemId: id, cantidad: z.number().int().positive() })).max(30).default([]),
 });
 
+// Aprobar un cambio: por cuál variante del mismo producto se cambia cada prenda.
+export const CambioDePrendas = z.object({ items: z.array(z.object({ pedidoItemId: z.number().int().positive(), varianteId: z.number().int().positive() })).min(1).max(20) });
 export const EdicionSolicitud = z.object({
   estado: z.enum(['abierta', 'aprobada', 'rechazada', 'resuelta']).optional(),
   reembolsoCentavos: centavos.positive().nullable().optional(),

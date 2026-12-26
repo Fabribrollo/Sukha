@@ -1,241 +1,259 @@
 ---
-import { Bell, CreditCard, FileText, ImagePlus, Landmark, Megaphone, Save, Store, Timer, Trash2 } from '@lucide/astro';
-import Ayuda from '../../components/panel/Ayuda.astro';
+// Ajustes: las tarjetas con el buscador y, al tocar una (?ver=…), su formulario. Vendedoras y Redirecciones son páginas aparte.
+import { ArrowRight, Banknote, Bell, Building, Check, ClipboardList, CreditCard, DatabaseBackup, Download, Image, ImagePlus, KeyRound, Megaphone, ReceiptText, Search, Signpost, Tags, Timer, Trash2, TreePalm, Wallet } from '@lucide/astro';
 import Campo from '../../components/panel/Campo.astro';
-import BarraGuardado from '../../components/panel/BarraGuardado.astro';
 import Interruptor from '../../components/panel/Interruptor.astro';
-import Pestanas from '../../components/panel/Pestanas.astro';
-import Tarjeta from '../../components/panel/Tarjeta.astro';
 import Panel from '../../layouts/Panel.astro';
+import { cuantosFaltan, faltantes, linkDataFiscal, sinClave } from '../../lib/ajustes';
 import { api, leer } from '../../lib/api';
-import { errorDe } from '../../lib/panel';
+import { centavos, enCampo, errorDe } from '../../lib/panel';
 
 export const prerender = false;
 
 // Cada campo: clave en la configuración, etiqueta, tipo y ayuda (que se muestra detrás de una "i"). El backend valida cada valor.
-type Campo_ = { clave: string; etiqueta: string; tipo: 'texto' | 'numero' | 'casilla' | 'largo'; ayuda?: string; prefijo?: string; ejemplo?: string; nuevaFila?: boolean };
-const GRUPOS: { id: string; titulo: string; corto: string; icono: any; ancho?: boolean; campos: Campo_[] }[] = [
+type Campo_ = { clave: string; etiqueta: string; tipo: 'texto' | 'numero' | 'casilla' | 'largo' | 'plata' | 'elegir'; ayuda?: string; prefijo?: string; ejemplo?: string; entero?: boolean; opciones?: [string | number, string][] };
+type Seccion = { id: string; nombre: string; detalle: string; icono: any; href?: string; campos?: Campo_[]; nota?: string };
+const GRUPOS: { nombre: string; secciones: Seccion[] }[] = [
   {
-    id: 'pagos',
-    titulo: 'Pagos',
-    corto: 'Pagos',
-    icono: CreditCard,
-    campos: [
-      { clave: 'alias_transferencia', etiqueta: 'Alias para transferencias', tipo: 'texto' },
-      { clave: 'titular_transferencia', etiqueta: 'Titular de la cuenta', tipo: 'texto' },
-      { clave: 'descuento_transferencia_porcentaje', etiqueta: 'Descuento por transferencia', tipo: 'numero', prefijo: '%', ayuda: '0 = sin descuento.' },
-      { clave: 'cuotas_sin_interes', etiqueta: 'Cuotas sin interés', tipo: 'casilla', nuevaFila: true, ayuda: 'El costo de las cuotas lo absorbés vos en Mercado Pago.' },
-      { clave: 'cuotas_cantidad', etiqueta: 'Cantidad de cuotas a mostrar', tipo: 'numero', ayuda: 'Se habilita al activar las cuotas sin interés.' },
+    nombre: 'Negocio',
+    secciones: [
+      {
+        // Lo que exige la ley en el pie (Res. 270/2020) y en los textos legales: se escribe una vez acá y aparece solo.
+        id: 'negocio', nombre: 'Datos del negocio', detalle: 'CUIT, razón social, horarios', icono: Building,
+        campos: [
+          { clave: 'razon_social', etiqueta: 'Nombre y apellido o razón social', tipo: 'texto', ayuda: 'El titular del comercio, como figura en ARCA.' },
+          { clave: 'cuit', etiqueta: 'CUIT', tipo: 'texto', ejemplo: '20-12345678-9' },
+          { clave: 'condicion_fiscal', etiqueta: 'Condición fiscal', tipo: 'texto', ejemplo: 'Monotributista' },
+          { clave: 'domicilio_comercial', etiqueta: 'Domicilio', tipo: 'texto', ejemplo: 'Alberdi 129, Neuquén' },
+          { clave: 'horario_atencion', etiqueta: 'Horario de consultas', tipo: 'texto', ejemplo: 'de lunes a viernes de 9 a 17', ayuda: 'Por WhatsApp y email. La ley pide al menos 8 horas por día hábil. Se lee después de "Atendemos…", así que empezalo en minúscula.' },
+          { clave: 'responsable_atencion', etiqueta: 'Quién responde los reclamos', tipo: 'texto', ejemplo: 'la administración de Sukhä' },
+          { clave: 'whatsapp', etiqueta: 'WhatsApp', tipo: 'texto', ejemplo: '+5492990000000', ayuda: 'Con código de país, solo números.' },
+          { clave: 'instagram', etiqueta: 'Instagram', tipo: 'texto', prefijo: '@' },
+          { clave: 'email_contacto', etiqueta: 'Email de contacto', tipo: 'texto', ayuda: 'El que ven las clientas en la tienda. Distinto del email donde recibís los avisos.' },
+          { clave: 'data_fiscal_url', etiqueta: 'QR de Data Fiscal', tipo: 'texto', ayuda: 'En ARCA, formulario 960 (Data Fiscal), copiá el código que te da y pegalo entero acá: tomamos solo el link. Sale en el pie de la tienda.' },
+          { clave: 'datos_legales', etiqueta: 'Otros datos para el pie', tipo: 'largo', entero: true, ayuda: 'Opcional: cualquier otro dato legal que quieras sumar al pie.' },
+        ],
+      },
+      {
+        id: 'logo', nombre: 'Logo y nombre', detalle: 'Logo, ícono y título', icono: Image,
+        campos: [
+          { clave: 'titulo_tienda', etiqueta: 'Título de la tienda', tipo: 'texto', ejemplo: 'Sukhä', ayuda: 'El nombre que aparece en la pestaña del navegador y en Google, después de cada página.' },
+          { clave: 'analytics_token', etiqueta: 'Estadísticas de visitas', tipo: 'texto', ayuda: 'Sin cookies y gratis, con Cloudflare Web Analytics: en el panel de Cloudflare, Web Analytics, agregá el sitio y pegá acá el código (token) que te da. Vacío = sin estadísticas.' },
+        ],
+      },
+      { id: 'cuentas', nombre: 'Vendedoras', detalle: 'Quién puede entrar', icono: KeyRound, href: '/admin/cuentas' },
+      {
+        id: 'avisos', nombre: 'Avisos', detalle: 'A qué email llegan', icono: Bell,
+        campos: [
+          { clave: 'email_avisos', etiqueta: 'Email de avisos', tipo: 'texto', ayuda: 'Ahí te llega cada venta, transferencia por confirmar, pago a revisar y cambio. Vacío = sin avisos.' },
+          { clave: 'stock_bajo_umbral', etiqueta: 'Stock bajo desde', tipo: 'numero', ayuda: 'Con este stock o menos, el producto aparece en "Stock bajo".' },
+          { clave: 'ultimas_unidades_umbral', etiqueta: '«Últimas unidades» desde', tipo: 'numero', ayuda: 'Con este stock o menos, la tienda le avisa a la clienta que quedan pocas.' },
+        ],
+      },
+      { id: 'copia', nombre: 'Copia de seguridad', detalle: 'Bajar todos los datos', icono: DatabaseBackup },
     ],
   },
   {
-    id: 'reserva',
-    titulo: 'Reserva de stock',
-    corto: 'Reserva',
-    icono: Timer,
-    campos: [
-      { clave: 'reserva_mercado_pago_minutos', etiqueta: 'Minutos para pagar con Mercado Pago', tipo: 'numero', ayuda: 'Pasado ese tiempo sin pago, el pedido se cancela solo y el stock vuelve.' },
-      { clave: 'reserva_transferencia_horas', etiqueta: 'Horas para transferir', tipo: 'numero', ayuda: 'Pasado ese tiempo sin pago, el pedido se cancela solo y el stock vuelve.' },
-      { clave: 'max_unidades_por_pedido', etiqueta: 'Prendas máximas por pedido', tipo: 'numero' },
-      { clave: 'max_pedidos_pendientes', etiqueta: 'Pedidos sin pagar por persona', tipo: 'numero', ayuda: 'Cuántos pedidos sin pagar puede tener abiertos una misma persona. Evita que alguien bloquee tu stock.' },
+    nombre: 'Local',
+    secciones: [
+      { id: 'medios', nombre: 'Medios de pago', detalle: 'Efectivo, tarjeta, QR', icono: Banknote },
+      {
+        id: 'ticket', nombre: 'Ticket', detalle: 'Qué dice y a dónde se imprime', icono: ReceiptText,
+        campos: [
+          { clave: 'ticket_mensaje', etiqueta: 'Mensaje al pie', tipo: 'largo', entero: true },
+          { clave: 'ticket_ancho_mm', etiqueta: 'Ancho del papel', tipo: 'elegir', opciones: [[80, '80 mm'], [58, '58 mm']] },
+        ],
+        nota: 'La impresora se elige una sola vez, en la ventana que se abre al imprimir: el navegador la recuerda.',
+      },
+      {
+        id: 'etiquetas', nombre: 'Etiquetas', detalle: 'Tamaño e impresora', icono: Tags,
+        campos: [{ clave: 'etiqueta_tamano', etiqueta: 'Tamaño de la etiqueta', tipo: 'elegir', opciones: [['40x30', '40 × 30 mm'], ['50x30', '50 × 30 mm'], ['60x40', '60 × 40 mm']] }],
+        nota: 'La impresora se elige una sola vez, en la ventana que se abre al imprimir: el navegador la recuerda.',
+      },
+      {
+        id: 'caja', nombre: 'Caja', detalle: 'Con cuánto se abre', icono: Wallet,
+        campos: [{ clave: 'caja_fondo_centavos', etiqueta: 'Plata para arrancar', tipo: 'plata', prefijo: '$', ayuda: 'Aparece escrita al abrir la caja y se puede cambiar en el momento. Vacío = lo que quedó en el cierre anterior.' }],
+      },
     ],
   },
   {
-    id: 'tienda',
-    titulo: 'Tienda',
-    corto: 'Tienda',
-    icono: Megaphone,
-    campos: [
-      { clave: 'titulo_tienda', etiqueta: 'Título de la tienda', tipo: 'texto', ejemplo: 'Sukhä', ayuda: 'El nombre que aparece en la pestaña del navegador y en Google, después de cada página.' },
-      { clave: 'barra_anuncios', etiqueta: 'Barra de anuncios', tipo: 'texto', ejemplo: 'Envío gratis desde $100.000', ayuda: 'El cartel que va arriba de todo. Vacío = no se muestra.' },
-      { clave: 'vacaciones_activo', etiqueta: 'Modo vacaciones', tipo: 'casilla', ayuda: 'La tienda se sigue viendo pero no toma pedidos nuevos, y arriba de todo aparece un cartel. Las ventas que cargás vos desde Ventas siguen andando.' },
-      { clave: 'vacaciones_mensaje', etiqueta: 'Mensaje de vacaciones', tipo: 'texto', ejemplo: 'Volvemos el 15 de febrero', ayuda: 'Se suma al cartel. Opcional.' },
-      { clave: 'analytics_token', etiqueta: 'Estadísticas de visitas', tipo: 'texto', ejemplo: '0123456789abcdef0123456789abcdef', ayuda: 'Sin cookies y gratis, con Cloudflare Web Analytics: en el panel de Cloudflare, Web Analytics, agregá el sitio y pegá acá el código (token) que te da. Las visitas se ven en Cloudflare. Vacío = sin estadísticas.' },
-      { clave: 'whatsapp', etiqueta: 'WhatsApp', tipo: 'texto', ejemplo: '+5493510000000', ayuda: 'Con código de país, solo números.' },
-      { clave: 'instagram', etiqueta: 'Instagram', tipo: 'texto', prefijo: '@' },
-      { clave: 'email_contacto', etiqueta: 'Email de contacto', tipo: 'texto', ayuda: 'El que ven las clientas en la tienda. Distinto del email donde recibís los avisos.' },
-      { clave: 'ultimas_unidades_umbral', etiqueta: '"Últimas unidades" desde', tipo: 'numero', ayuda: 'Con este stock o menos, la ficha avisa que quedan pocas.' },
-    ],
-  },
-  {
-    // Lo que exige la ley en el pie (Res. 270/2020) y en los textos legales: se escribe una vez acá y aparece solo en
-    // Privacidad, Términos, Contacto y Arrepentimiento (ver Textos y legales).
-    id: 'comercio',
-    titulo: 'Datos del comercio',
-    corto: 'Comercio',
-    icono: Landmark,
-    campos: [
-      { clave: 'razon_social', etiqueta: 'Nombre y apellido o razón social', tipo: 'texto', ayuda: 'El titular del comercio, como figura en ARCA.' },
-      { clave: 'cuit', etiqueta: 'CUIT', tipo: 'texto', ejemplo: '20-12345678-9' },
-      { clave: 'condicion_fiscal', etiqueta: 'Condición fiscal', tipo: 'texto', ejemplo: 'Monotributista' },
-      { clave: 'domicilio_comercial', etiqueta: 'Domicilio del comercio', tipo: 'texto', ejemplo: 'Juan Bautista Alberdi 129, Neuquén' },
-      { clave: 'horario_atencion', etiqueta: 'Horario de consultas y reclamos', tipo: 'texto', ejemplo: 'de lunes a viernes de 9 a 17', ayuda: 'Por WhatsApp y email. La ley pide al menos 8 horas por día hábil. Se lee después de "Atendemos…", así que empezalo en minúscula.' },
-      { clave: 'responsable_atencion', etiqueta: 'Quién responde los reclamos', tipo: 'texto', ejemplo: 'la administración de Sukhä' },
-      { clave: 'data_fiscal_url', etiqueta: 'QR de Data Fiscal', tipo: 'texto', ejemplo: 'http://qr.afip.gob.ar/?qr=…', ayuda: 'En ARCA, formulario 960 (Data Fiscal), copiá el código que te da y pegalo entero acá: tomamos solo el link. Sale en el pie de la tienda.' },
-      { clave: 'datos_legales', etiqueta: 'Otros datos para el pie', tipo: 'largo', ayuda: 'Opcional: cualquier otro dato legal que quieras sumar al pie, debajo de los de arriba.' },
-    ],
-  },
-  {
-    id: 'avisos',
-    titulo: 'Avisos para vos',
-    corto: 'Avisos',
-    icono: Bell,
-    campos: [
-      { clave: 'email_avisos', etiqueta: 'Email de avisos', tipo: 'texto', ayuda: 'Ahí te llega cada venta, transferencia por confirmar, pago a revisar y post-venta. Vacío = sin avisos.' },
-      { clave: 'stock_bajo_umbral', etiqueta: 'Stock bajo desde', tipo: 'numero', ayuda: 'Con este stock o menos, el producto aparece en "Stock bajo" del inicio.' },
+    nombre: 'Tienda online',
+    secciones: [
+      {
+        id: 'pagos', nombre: 'Pagos', detalle: 'Mercado Pago y transferencia', icono: CreditCard,
+        campos: [
+          { clave: 'alias_transferencia', etiqueta: 'Alias para transferencias', tipo: 'texto' },
+          { clave: 'titular_transferencia', etiqueta: 'Titular de la cuenta', tipo: 'texto' },
+          { clave: 'descuento_transferencia_porcentaje', etiqueta: 'Descuento por transferencia', tipo: 'numero', prefijo: '%', ayuda: '0 = sin descuento.' },
+          { clave: 'cuotas_sin_interes', etiqueta: 'Cuotas sin interés', tipo: 'casilla', entero: true, ayuda: 'El costo de las cuotas lo absorbés vos en Mercado Pago.' },
+          { clave: 'cuotas_cantidad', etiqueta: 'Cantidad de cuotas a mostrar', tipo: 'numero', ayuda: 'Se habilita al activar las cuotas sin interés.' },
+        ],
+      },
+      {
+        id: 'reserva', nombre: 'Reserva', detalle: 'Cuánto se guarda sin pagar', icono: Timer,
+        campos: [
+          { clave: 'reserva_mercado_pago_minutos', etiqueta: 'Minutos para pagar con Mercado Pago', tipo: 'numero', ayuda: 'Pasado ese tiempo sin pago, el pedido se cancela solo y el stock vuelve.' },
+          { clave: 'reserva_transferencia_horas', etiqueta: 'Horas para transferir', tipo: 'numero', ayuda: 'Pasado ese tiempo sin pago, el pedido se cancela solo y el stock vuelve.' },
+          { clave: 'max_unidades_por_pedido', etiqueta: 'Prendas máximas por pedido', tipo: 'numero' },
+          { clave: 'max_pedidos_pendientes', etiqueta: 'Pedidos sin pagar por persona', tipo: 'numero', ayuda: 'Cuántos pedidos sin pagar puede tener abiertos una misma persona. Evita que alguien bloquee tu stock.' },
+        ],
+      },
+      { id: 'anuncios', nombre: 'Barra de anuncios', detalle: 'El mensaje de arriba', icono: Megaphone, campos: [{ clave: 'barra_anuncios', etiqueta: 'Mensaje', tipo: 'texto', entero: true, ejemplo: 'Envío gratis desde $100.000', ayuda: 'El cartel que va arriba de todo. Vacío = no se muestra.' }] },
+      {
+        id: 'vacaciones', nombre: 'Vacaciones', detalle: 'Pausar las ventas', icono: TreePalm,
+        campos: [
+          { clave: 'vacaciones_activo', etiqueta: 'Pausar las ventas online', tipo: 'casilla', entero: true, ayuda: 'La tienda se sigue viendo pero no toma pedidos nuevos, y arriba de todo aparece un cartel. Las ventas que cargás vos siguen andando.' },
+          { clave: 'vacaciones_mensaje', etiqueta: 'Mensaje', tipo: 'texto', entero: true, ejemplo: 'Volvemos el 15 de febrero', ayuda: 'Se suma al cartel. Opcional.' },
+        ],
+      },
+      { id: 'redirecciones', nombre: 'Redirecciones', detalle: 'Direcciones viejas de la tienda', icono: Signpost, href: '/admin/redirecciones' },
     ],
   },
 ];
-// Los textos de la tienda (Quiénes somos, Preguntas, Cambios y los legales) se editan en Textos y legales.
+const actual = GRUPOS.flatMap((g) => g.secciones).find((s) => !s.href && s.id === Astro.url.searchParams.get('ver'));
 
-// Del código que da ARCA para Data Fiscal (un <a href="…"><img …></a>) alcanza con el link.
-const linkDataFiscal = (crudo: string) => crudo.match(/href\s*=\s*["']?([^"'\s>]+)/i)?.[1] ?? crudo;
-
-// Una sección por vez (Pestanas.astro); se vuelve a la que se guardó o a la que dio error.
-let inicial = 'tienda';
 let error = '';
-if (Astro.request.method === 'POST') {
+if (Astro.request.method === 'POST' && actual) {
   const f = await Astro.request.formData();
-  if (f.get('accion') === 'quitarLogo' || f.get('accion') === 'quitarFavicon') {
-    inicial = 'imagen';
-    const r = await api(Astro.request, f.get('accion') === 'quitarLogo' ? '/api/admin/logo' : '/api/admin/favicon', undefined, 'DELETE');
-    if (r.ok) return Astro.redirect(`${Astro.url.pathname}?ok#imagen`, 303);
-    error = await errorDe(r);
+  const accion = f.get('accion');
+  if (accion === 'quitarLogo' || accion === 'quitarFavicon') {
+    const r = await api(Astro.request, accion === 'quitarLogo' ? '/api/admin/logo' : '/api/admin/favicon', undefined, 'DELETE');
+    if (!r.ok) error = await errorDe(r);
+  } else if (actual.id === 'medios') {
+    const medios = await leer<any[]>(Astro.request, '/api/admin/medios');
+    // Primero los que se prenden: así nunca queda sin ninguno a mitad de camino.
+    const cambios = medios.map((m) => ({ ...m, quiere: f.get(`medio${m.id}`) !== null })).filter((m) => m.quiere !== Boolean(m.activo)).sort((a, b) => Number(b.quiere) - Number(a.quiere));
+    for (const m of cambios) {
+      const r = await api(Astro.request, `/api/admin/medios/${m.id}`, { activo: m.quiere }, 'PATCH');
+      if (!r.ok) { error = await errorDe(r); break; }
+    }
   }
-  const grupo = GRUPOS.find((g) => g.titulo === f.get('grupo'));
-  if (grupo) inicial = grupo.id;
-  for (const campo of grupo?.campos ?? []) {
+  for (const campo of accion || !actual.campos ? [] : actual.campos) {
     // Con las cuotas apagadas el campo de cantidad viaja deshabilitado: se conserva lo guardado.
     if (campo.clave === 'cuotas_cantidad' && f.get('cuotas_sin_interes') === null) continue;
     const crudo = String(f.get(campo.clave) ?? '').trim();
     const valor =
       campo.tipo === 'casilla' ? f.get(campo.clave) !== null
-      : campo.tipo === 'numero' ? Number(crudo)
+      : campo.tipo === 'numero' ? (crudo === '' ? NaN : Number(crudo))
+      : campo.tipo === 'plata' ? centavos(f, campo.clave)
+      : campo.tipo === 'elegir' ? campo.opciones!.find(([v]) => String(v) === crudo)?.[0]
       : campo.clave === 'data_fiscal_url' ? linkDataFiscal(crudo)
       : crudo;
+    if (Number.isNaN(valor)) { error = `${campo.etiqueta}: escribí un número.`; break; }
     const r = await api(Astro.request, `/api/admin/configuracion/${campo.clave}`, { valor }, 'PUT');
-    if (!r.ok) {
-      error = `${campo.etiqueta}: ${(await errorDe(r)).replace(/^[a-z_]+: /, '')}`;
-      break;
-    }
+    if (!r.ok) { error = `${campo.etiqueta}: ${sinClave(await errorDe(r))}`; break; }
   }
-  // Desde la barra «Cambios sin guardar» cada sección se manda sola y pide la respuesta en JSON.
+  // «Guardar» manda el formulario sin salir de la página y pide la respuesta en JSON (scripts/barra-guardado.ts).
   if (Astro.request.headers.get('accept') === 'application/json') return Response.json(error ? { error } : { ok: true }, { status: error ? 400 : 200 });
-  if (!error) return Astro.redirect(`${Astro.url.pathname}?ok#${inicial}`, 303);
+  if (!error) return Astro.redirect(`${Astro.url.pathname}?ver=${actual.id}&ok`, 303);
 }
-const PESTANAS = [
-  ...GRUPOS.filter((g) => g.id === 'tienda').map((g) => ({ id: g.id, nombre: g.corto, icono: g.icono })),
-  { id: 'imagen', nombre: 'Logo', icono: ImagePlus },
-  ...GRUPOS.filter((g) => g.id !== 'tienda').map((g) => ({ id: g.id, nombre: g.corto, icono: g.icono })),
-  { id: 'textos', nombre: 'Textos', icono: FileText, href: '/admin/textos' },
-];
 
 const config = await leer<Record<string, unknown>>(Astro.request, '/api/admin/configuracion');
+const faltan = faltantes(config).length;
+const medios = actual?.id === 'medios' ? await leer<any[]>(Astro.request, '/api/admin/medios') : [];
 // El logo se sirve desde el mismo lugar que las fotos; la configuración guarda solo su clave.
-const logo = config.logo_clave ? `/api/imagenes/${config.logo_clave}/grande.webp` : null;
-const favicon = config.favicon_clave ? `/api/imagenes/${config.favicon_clave}/grande.webp` : null;
-const texto = (c: Campo_) => String(config[c.clave] ?? '');
-
-// Lo que falta completar, como notificaciones con link al campo (comercio, pagos, logo, WhatsApp, Instagram y email de contacto).
-const FALTANTES = [
-  ...['razon_social', 'cuit', 'condicion_fiscal', 'domicilio_comercial', 'horario_atencion', 'responsable_atencion', 'data_fiscal_url'].map((k) => ({ grupo: 'comercio', clave: k })),
-  ...['alias_transferencia', 'titular_transferencia'].map((k) => ({ grupo: 'pagos', clave: k })),
-  ...['whatsapp', 'instagram', 'email_contacto'].map((k) => ({ grupo: 'tienda', clave: k })),
-]
-  .filter((x) => !String(config[x.clave] ?? '').trim())
-  .map((x) => ({ ...x, etiqueta: GRUPOS.find((g) => g.id === x.grupo)!.campos.find((c) => c.clave === x.clave)!.etiqueta, seccion: GRUPOS.find((g) => g.id === x.grupo)!.corto }));
-if (!config.logo_clave) FALTANTES.push({ grupo: 'imagen', clave: '', etiqueta: 'Logo', seccion: 'Logo' });
+const imagen = (clave: unknown) => (clave ? `/api/imagenes/${clave}/grande.webp` : null);
+const valorDe = (c: Campo_) => (c.tipo === 'plata' ? enCampo(config[c.clave] as number | null) : String(config[c.clave] ?? ''));
+const IMAGENES = [
+  { nombre: 'Logo', url: imagen(config.logo_clave), accion: 'quitarLogo', ruta: '/api/admin/logo', tamanos: '{"logo":600}', img: 'max-h-14', vacio: 'SUKHÄ', ayuda: 'Fondo transparente y al menos 400 px de ancho.' },
+  { nombre: 'Ícono', url: imagen(config.favicon_clave), accion: 'quitarFavicon', ruta: '/api/admin/favicon', tamanos: '{"favicon":64}', img: 'size-10', vacio: 'Sin ícono', ayuda: 'El de la pestaña del navegador. Cuadrado, de al menos 64 px.' },
+];
 ---
 
-<Panel titulo="Configuración" error={error}>
-	{FALTANTES.length > 0 && (
-		<section aria-label="Falta completar" class="mb-5 rounded-2xl border border-warning-100 bg-warning-50 p-4">
-			<h2 class="mb-2 flex items-center gap-2 text-sm font-medium text-warning-700"><Bell class="size-4" aria-hidden="true" />Falta completar ({FALTANTES.length})</h2>
-			<ul class="flex flex-wrap gap-2">
-				{FALTANTES.map((x) => (
-					<li><a href={`#${x.grupo}`} data-falta={x.clave} class="text-theme-xs inline-flex items-center gap-1.5 rounded-full border border-warning-100 bg-white px-3 py-1.5 font-medium text-gray-700 hover:bg-warning-50"><span class="text-gray-400">{x.seccion} ·</span>{x.etiqueta}</a></li>
-				))}
-			</ul>
-		</section>
-	)}
-	<div class="grid grid-cols-1 gap-5 lg:grid-cols-[12rem_minmax(0,1fr)]">
-		<Pestanas etiqueta="Secciones de la configuración" pestanas={PESTANAS} inicial={inicial} lateral />
-		<div class="min-w-0">
-		<div data-panel="imagen" hidden={inicial !== 'imagen'}>
-		<Tarjeta titulo="Logo y favicon">
-			<ImagePlus slot="icono" class="size-5 text-gray-400" aria-hidden="true" />
-			<div class="grid gap-6 md:grid-cols-2 md:divide-x md:divide-gray-100">
-				{[
-					{ nombre: 'Logo', url: logo, accion: 'quitarLogo', ruta: '/api/admin/logo', tamanos: '{"logo":600}', caja: 'h-16 w-40', img: 'max-h-12', vacio: 'SUKHÄ', ayuda: 'Se ve en la cabecera de la tienda. Sin logo, se muestra el nombre en texto. Usá fondo transparente y al menos 400 px de ancho.' },
-					{ nombre: 'Favicon', url: favicon, accion: 'quitarFavicon', ruta: '/api/admin/favicon', tamanos: '{"favicon":64}', caja: 'size-16', img: 'size-8', vacio: 'Sin', ayuda: 'El iconito de la pestaña del navegador. Usá una imagen cuadrada de al menos 64 px.' },
-				].map((i) => (
-					<div class="flex items-center gap-4 md:first:pr-6 md:last:pl-6">
-						<div class={`flex ${i.caja} shrink-0 items-center justify-center rounded-xl border border-dashed border-gray-300 bg-gray-50 px-2`}>
-							{i.url ? <img src={i.url} alt={`${i.nombre} actual`} class={`${i.img} max-w-full object-contain`} /> : <span class="text-theme-xs font-semibold tracking-widest text-gray-400">{i.vacio}</span>}
-						</div>
-						<div class="min-w-0 flex-1">
-							<p class="mb-2 flex items-center gap-1.5 text-sm font-medium text-gray-700">{i.nombre}<Ayuda>{i.ayuda}</Ayuda></p>
+{!actual ? (
+	<Panel titulo="Ajustes">
+		<label class="flex min-h-14 flex-none items-center gap-3 rounded-[14px] border-[1.5px] border-gray-400 bg-white px-4 text-gray-500 focus-within:border-gray-900">
+			<Search class="size-[21px] flex-none" aria-hidden="true" />
+			<input type="search" data-buscar-ajuste autocomplete="off" aria-label="¿Qué querés cambiar?" placeholder="¿Qué querés cambiar?" class="min-w-0 flex-1 border-0 bg-transparent p-0 text-base text-gray-900 placeholder:text-gray-500 focus:ring-0" />
+		</label>
+		{GRUPOS.map((g) => (
+			<section data-grupo class="flex flex-col gap-5">
+				<h2 class="text-lg leading-[1.3] font-bold">{g.nombre}</h2>
+				<div class="grid grid-cols-2 gap-2.5 md:grid-cols-3 lg:gap-4 xl:grid-cols-5">
+					{g.secciones.map((s) => {
+						const falta = s.id === 'negocio' && faltan > 0;
+						return (
+							<a href={s.href ?? `?ver=${s.id}`} data-ajuste={[s.nombre, s.detalle, ...(s.campos ?? []).map((c) => c.etiqueta), s.id === 'logo' ? 'favicon' : ''].join(' ')} class:list={['flex min-h-[150px] flex-col gap-0.5 rounded-[20px] p-5 max-lg:p-4', falta ? 'bg-warning-50 text-warning-600' : 'bg-gray-100 hover:bg-[#ebe8e2]']}>
+								<span class="flex items-center justify-between pb-3"><s.icono class:list={['size-[30px]', !falta && 'text-brand-500']} aria-hidden="true" />{falta && <span class="text-[15px] font-extrabold">Faltan {faltan}</span>}</span>
+								<span class="mt-auto text-lg leading-[1.3] font-bold">{s.nombre}</span>
+								<span class:list={['text-sm leading-[1.3] font-medium', !falta && 'text-gray-500']}>{s.detalle}</span>
+							</a>
+						);
+					})}
+				</div>
+			</section>
+		))}
+		<p data-sin-resultados hidden class="py-6 text-center font-medium text-gray-500">No hay ningún ajuste con ese nombre.</p>
+	</Panel>
+) : (
+	<Panel titulo={actual.nombre} error={error} volver={{ href: '/admin/configuracion', texto: 'Ajustes' }}>
+		{actual.id !== 'copia' && <button slot="acciones" type="button" data-guardar class="btn btn-primario"><Check class="size-[18px]" aria-hidden="true" />Guardar</button>}
+		<div class="flex w-full max-w-[860px] flex-col gap-5">
+			{actual.id === 'negocio' && faltan > 0 && (
+				<div class="bg-warning-50 text-warning-600 flex min-h-[84px] items-center gap-4 rounded-[22px] px-[26px] py-5 max-lg:px-4">
+					<ClipboardList class="size-[34px] flex-none" aria-hidden="true" />
+					<p class="flex-1 text-2xl leading-[1.2] font-extrabold max-lg:text-lg">{cuantosFaltan(faltan)}</p>
+					<a href="/admin/faltan" class="btn btn-tinta"><ArrowRight class="size-[18px]" aria-hidden="true" />Completar</a>
+				</div>
+			)}
+			{actual.id === 'logo' && (
+				<div class="grid gap-4 sm:grid-cols-2">
+					{IMAGENES.map((i) => (
+						<section class="flex flex-col gap-3 rounded-[20px] bg-gray-100 p-5">
+							<h2 class="text-lg font-bold">{i.nombre}</h2>
+							<div class="flex h-24 items-center justify-center rounded-[14px] bg-white px-3">
+								{i.url ? <img src={i.url} alt={`${i.nombre} actual`} class={`${i.img} max-w-full object-contain`} /> : <span class="font-bold tracking-[0.18em] text-gray-400">{i.vacio}</span>}
+							</div>
+							<p class="text-sm font-medium text-gray-500">{i.ayuda}</p>
 							<div class="flex flex-wrap items-center gap-2">
-								<form data-subida={i.ruta} data-auto data-tamanos={i.tamanos} class="flex items-center gap-2">
-									<label class="btn btn-secundario cursor-pointer">
-										<ImagePlus class="size-4" aria-hidden="true" />{i.url ? 'Cambiar' : 'Subir'}
-										<input type="file" name="foto" accept="image/*" required class="sr-only" />
-									</label>
-									<p data-estado class="text-theme-xs text-gray-500" role="status"></p>
+								<form data-subida={i.ruta} data-auto data-tamanos={i.tamanos} class="flex flex-wrap items-center gap-2">
+									<label class="btn btn-tinta cursor-pointer"><ImagePlus class="size-[18px]" aria-hidden="true" />{i.url ? 'Cambiar' : 'Subir'}<input type="file" name="foto" accept="image/*" required class="sr-only" /></label>
+									<p data-estado class="text-sm text-gray-500" role="status"></p>
 								</form>
-								{/* Quitar pide confirmación, como en la lista de productos: el tacho abre un segundo botón. */}
 								{i.url && (
-									<details class="group flex items-center">
-										<summary class="btn btn-peligro-suave group-open:hidden" aria-label={`Quitar ${i.nombre.toLowerCase()}`} title="Quitar"><Trash2 class="size-4" aria-hidden="true" /></summary>
-										<form method="post">
-											<input type="hidden" name="accion" value={i.accion} />
-											<button class="btn btn-peligro"><Trash2 class="size-4" aria-hidden="true" />¿Borrar?</button>
-										</form>
+									<details class="group">
+										<summary class="btn btn-peligro-suave group-open:hidden"><Trash2 class="size-[18px]" aria-hidden="true" />Quitar</summary>
+										<form method="post"><input type="hidden" name="accion" value={i.accion} /><button class="btn btn-peligro"><Trash2 class="size-[18px]" aria-hidden="true" />Sí, quitar</button></form>
 									</details>
 								)}
 							</div>
-						</div>
-					</div>
-				))}
-			</div>
-		</Tarjeta>
-		</div>
-		{GRUPOS.map((g) => {
-			const Icono = g.icono;
-			return (
-				<div data-panel={g.id} hidden={inicial !== g.id}>
-				<Tarjeta titulo={g.titulo}>
-					<Icono slot="icono" class="size-5 text-gray-400" aria-hidden="true" />
-					<form method="post" class={`grid gap-4 ${g.ancho ? 'lg:grid-cols-3' : 'sm:grid-cols-2'}`} data-pendiente={g.titulo} autocomplete="off">
-						<input type="hidden" name="grupo" value={g.titulo} />
-						{g.campos.map((c) =>
-							c.tipo === 'casilla' ? (
-								<Interruptor class={c.nuevaFila ? "self-end pb-2.5 sm:col-start-1" : "self-end pb-2.5"} etiqueta={c.etiqueta} nombre={c.clave} marcado={config[c.clave] === true} ayuda={c.ayuda} />
-							) : c.tipo === 'largo' ? (
-								<Campo class={g.ancho ? '' : 'sm:col-span-2'} etiqueta={c.etiqueta} nombre={c.clave} tipo="area" valor={texto(c)} ayuda={c.ayuda} rows="4" />
-							) : (
-								<Campo etiqueta={c.etiqueta} nombre={c.clave} valor={texto(c)} ayuda={c.ayuda} prefijo={c.prefijo} placeholder={c.ejemplo} inputmode={c.tipo === 'numero' ? 'numeric' : undefined} disabled={c.clave === 'cuotas_cantidad' && config.cuotas_sin_interes !== true} />
-							),
-						)}
-						<div class={g.ancho ? 'lg:col-span-3' : 'sm:col-span-2'}><button class="btn btn-primario"><Save class="size-4" aria-hidden="true" />Guardar</button></div>
-					</form>
-				</Tarjeta>
+						</section>
+					))}
 				</div>
-			);
-		})}
+			)}
+			{actual.campos && (
+				<form method="post" class="grid gap-4 sm:grid-cols-2" data-pendiente={actual.nombre} autocomplete="off">
+					{actual.campos.map((c) => {
+						const clase = c.entero ? 'sm:col-span-2' : '';
+						return c.tipo === 'casilla' ? <Interruptor class={`py-1 ${clase}`} etiqueta={c.etiqueta} nombre={c.clave} marcado={config[c.clave] === true} ayuda={c.ayuda} />
+							: c.tipo === 'largo' ? <Campo class={clase} etiqueta={c.etiqueta} nombre={c.clave} tipo="area" valor={valorDe(c)} ayuda={c.ayuda} rows="4" />
+							: c.tipo === 'elegir' ? <Campo class={clase} etiqueta={c.etiqueta} nombre={c.clave} tipo="select">{c.opciones!.map(([v, t]) => <option value={v} selected={String(v) === valorDe(c)}>{t}</option>)}</Campo>
+							: <Campo class={clase} etiqueta={c.etiqueta} nombre={c.clave} valor={valorDe(c)} ayuda={c.ayuda} prefijo={c.prefijo} placeholder={c.ejemplo} inputmode={c.tipo === 'numero' ? 'numeric' : c.tipo === 'plata' ? 'decimal' : undefined} disabled={c.clave === 'cuotas_cantidad' && config.cuotas_sin_interes !== true} />;
+					})}
+				</form>
+			)}
+			{actual.id === 'medios' && (
+				<form method="post" data-pendiente="Medios de pago" class="border-t border-gray-300">
+					{medios.map((m) => (
+						<label class="flex min-h-[68px] cursor-pointer items-center gap-4 border-b border-gray-300 px-3 text-lg font-bold">
+							<span class="flex-1">{m.nombre}</span><input type="checkbox" role="switch" name={`medio${m.id}`} checked={m.activo === 1} class="interruptor" />
+						</label>
+					))}
+				</form>
+			)}
+			{actual.id === 'copia' && (
+				<section class="flex flex-col items-start gap-4 rounded-[20px] bg-gray-100 p-6">
+					<DatabaseBackup class="text-brand-500 size-[34px]" aria-hidden="true" />
+					<p class="max-w-[520px] font-medium">Baja un archivo con productos, stock, ventas, clientas y ajustes. Las fotos no van adentro. Tiene datos de clientas: guardalo en un lugar seguro.</p>
+					<button type="button" data-copia class="btn btn-tinta"><Download class="size-[18px]" aria-hidden="true" />Bajar la copia</button>
+					<p data-copia-estado role="status" class="font-semibold empty:hidden"></p>
+				</section>
+			)}
+			{actual.nota && <p class="font-medium text-gray-500">{actual.nota}</p>}
 		</div>
-	</div>
-	<BarraGuardado />
-</Panel>
+		{/* Guardar está siempre a la vista, arriba: la barra no se ve y solo lleva la cuenta. */}
+		<div data-barra-guardado data-fija hidden></div>
+	</Panel>
+)}
 <script src="../../scripts/fotos.ts"></script>
-<script>
-	// Cada notificación lleva a su sección y deja el cursor en el campo que falta.
-	for (const a of document.querySelectorAll<HTMLAnchorElement>('a[data-falta]'))
-		a.addEventListener('click', () => setTimeout(() => a.dataset.falta && document.querySelector<HTMLInputElement>(`[name="${a.dataset.falta}"]`)?.focus(), 50));
-</script>
-<script>
-	// La cantidad de cuotas solo se puede tocar con las cuotas sin interés activadas.
-	const activar = document.querySelector<HTMLInputElement>('input[name=cuotas_sin_interes]');
-	const cantidad = document.querySelector<HTMLInputElement>('input[name=cuotas_cantidad]');
-	activar?.addEventListener('change', () => cantidad && (cantidad.disabled = !activar.checked));
-</script>
+<script src="../../scripts/ajustes.ts"></script>

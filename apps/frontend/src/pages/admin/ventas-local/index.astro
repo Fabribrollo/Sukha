@@ -1,0 +1,114 @@
+---
+import { Ban, Printer, ReceiptText, Search, UserRound } from '@lucide/astro';
+import Medio from '../../../components/panel/Medio.astro';
+import Periodo from '../../../components/panel/Periodo.astro';
+import Vacio from '../../../components/panel/Vacio.astro';
+import Panel from '../../../layouts/Panel.astro';
+import { api, leer } from '../../../lib/api';
+import { pesos } from '../../../lib/formato';
+import { dia, errorDe, foto, hora } from '../../../lib/panel';
+import { periodoDe } from '../../../lib/periodo';
+
+export const prerender = false;
+
+const url = Astro.url;
+let error = '';
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const r = await api(Astro.request, `/api/admin/local/ventas/${Number(form.get('id'))}/anular`, { motivo: String(form.get('motivo') ?? '').trim() });
+  error = await errorDe(r);
+  if (!error) return Astro.redirect(`${url.pathname}${url.search}`, 303);
+}
+
+const p = periodoDe(url.searchParams, 'hoy');
+const q = url.searchParams.get('q')?.trim() ?? '';
+const pagina = Math.max(1, Number(url.searchParams.get('pagina')) || 1);
+const lista = await leer(Astro.request, `/api/admin/local/ventas?${new URLSearchParams({ desde: p.desde, hasta: p.hasta, q: q.slice(0, 80), pagina: String(pagina) })}`);
+const elegida = Number(url.searchParams.get('venta')) || lista.ventas[0]?.id;
+const respuesta = elegida ? await api(Astro.request, `/api/admin/local/ventas/${elegida}`) : null;
+const v: any = respuesta?.ok ? await respuesta.json() : null;
+
+const con = (cambios: Record<string, string>) => {
+  const s = new URLSearchParams(url.searchParams);
+  for (const [k, x] of Object.entries(cambios)) s.set(k, x);
+  return `?${s}`;
+};
+const NOMBRES: Record<string, string> = { hoy: 'Vendido hoy', ayer: 'Vendido ayer' };
+---
+
+<Panel titulo="Ventas del local" error={error}>
+	<Periodo {...p} conservar={{ q }} alDerecha />
+	<form method="get" class="flex h-[49px] flex-none items-center gap-3 rounded-[14px] border-[1.5px] border-gray-400 bg-white px-4 text-gray-500 focus-within:border-gray-900">
+		{p.periodo === 'fechas' ? <><input type="hidden" name="desde" value={p.desde} /><input type="hidden" name="hasta" value={p.hasta} /></> : <input type="hidden" name="periodo" value={p.periodo} />}
+		<Search class="size-[21px] flex-none" aria-hidden="true" />
+		<input type="search" name="q" value={q} aria-label="Prenda, código o monto" placeholder="Prenda, código o monto" class="min-w-0 flex-1 border-0 bg-transparent p-0 text-base text-gray-900 placeholder:text-gray-500 focus:ring-0" />
+	</form>
+	<div class="flex gap-14">
+		<div class="flex flex-col gap-1"><span class="text-sm leading-[1.2] font-semibold text-gray-500">{NOMBRES[p.periodo] ?? 'Vendido'}</span><span class="text-[32px] leading-[1.2] font-extrabold tracking-[-0.02em] whitespace-nowrap lg:text-[44px]">{pesos(lista.vendido_centavos)}</span></div>
+		<div class="flex flex-col gap-1"><span class="text-sm leading-[1.2] font-semibold text-gray-500">Ventas</span><span class="text-[32px] leading-[1.2] font-extrabold tracking-[-0.02em] lg:text-[44px]">{lista.cantidad}</span></div>
+	</div>
+	{lista.ventas.length === 0 ? <Vacio texto={q ? 'Ninguna venta coincide' : 'Sin ventas en estas fechas'}><ReceiptText aria-hidden="true" /></Vacio> : (
+		<div class="flex flex-col" style="--columnas:minmax(0,1fr) 100px 140px 95px 105px;--alto:72px">
+			<div class="lista-cabeza"><span>Prendas</span><span>Fecha</span><span>Pagó con</span><span>Cobró</span><span class="text-right">Total</span></div>
+			{lista.ventas.map((x: any) => (
+				<a href={`${con({ venta: x.id })}#detalle`} class="lista-fila" aria-current={x.id === v?.id ? 'true' : undefined}>
+					<span class="flex items-center gap-3.5 max-md:w-full">
+						{x.foto ? <img src={foto(x.foto)} alt="" loading="lazy" class="foto-prenda h-14 w-11 rounded-[10px]" /> : <span class="foto-prenda h-14 w-11 rounded-[10px]"></span>}
+						<span class="text-base leading-[1.2] font-bold">{x.unidades === 1 ? x.prenda : `${x.unidades} prendas`}{x.estado === 'anulada' && <span class="chip bg-error-50 text-error-600 mt-1 block w-fit">Anulada</span>}</span>
+					</span>
+					<span class="flex flex-col gap-0.5 leading-[1.2]"><span class="font-semibold">{dia(x.fecha)}</span><span class="text-sm font-medium text-gray-500">{hora(x.fecha)}</span></span>
+					<Medio nombre={x.medios} />
+					<span class="truncate font-medium text-gray-500">{x.vendio}</span>
+					<span class:list={['text-right text-[17px] leading-[1.2] font-extrabold whitespace-nowrap max-md:ml-auto', x.estado === 'anulada' && 'text-gray-500 line-through']}>{pesos(x.total_centavos)}</span>
+				</a>
+			))}
+		</div>
+	)}
+	{(pagina > 1 || lista.hayMas) && (
+		<nav aria-label="Páginas" class="flex justify-center gap-2.5">
+			{pagina > 1 && <a href={con({ pagina: String(pagina - 1), venta: '' })} class="btn btn-secundario">Más nuevas</a>}
+			{lista.hayMas && <a href={con({ pagina: String(pagina + 1), venta: '' })} class="btn btn-secundario">Más viejas</a>}
+		</nav>
+	)}
+
+	{v && (
+		<Fragment slot="hoja">
+			<div id="detalle" class="flex flex-col gap-3.5 rounded-[20px] bg-gray-100 p-[22px]">
+				<div class="flex items-center justify-between gap-2"><h2 class="text-lg leading-[1.2] font-bold">Venta {v.numero}</h2><span class="text-sm font-medium text-gray-500">{dia(v.fecha)} · {hora(v.fecha)}</span></div>
+				<span class:list={['text-[40px] leading-[1.2] font-extrabold tracking-[-0.03em]', v.estado === 'anulada' && 'text-gray-500 line-through']}>{pesos(v.total_centavos)}</span>
+				<div class="flex flex-wrap items-center gap-x-[18px] gap-y-2">
+					{v.pagos.length > 1 ? v.pagos.map((g: any) => <Medio nombre={`${g.medio} ${pesos(g.monto_centavos)}`} />) : <Medio nombre={v.pagos[0]?.medio} />}
+					<span class="flex items-center gap-2 font-medium"><UserRound class="size-[18px] text-gray-500" aria-hidden="true" />{v.vendio}</span>
+				</div>
+				{(v.nombre_cliente || v.telefono_cliente) && <span class="font-medium text-gray-500">Clienta: {[v.nombre_cliente, v.telefono_cliente].filter(Boolean).join(' · ')}</span>}
+				<div class="flex flex-col gap-3.5 border-t border-gray-300 pt-3.5">
+					{v.items.map((i: any) => {
+						const bruto = i.precio_unitario_centavos * i.cantidad;
+						return (
+							<div class="flex items-center gap-3.5">
+								{i.foto ? <img src={foto(i.foto)} alt="" class="foto-prenda h-14 w-11 rounded-[10px]" /> : <span class="foto-prenda h-14 w-11 rounded-[10px]"></span>}
+								<span class="flex min-w-0 flex-1 flex-col gap-[3px]"><span class="text-base leading-[1.2] font-bold">{i.nombre_producto}</span><span class="text-sm leading-[1.2] font-medium text-gray-500">{[i.cantidad > 1 && `${i.cantidad}u`, i.talle, i.color, i.descuento_porcentaje > 0 && `${i.descuento_porcentaje}% menos`].filter(Boolean).join(' · ')}</span></span>
+								<span class="flex flex-col items-end gap-0.5 whitespace-nowrap">{i.descuento_centavos > 0 && <s class="text-sm font-medium text-gray-500">{pesos(bruto)}</s>}<span class="leading-[1.2] font-extrabold">{pesos(bruto - i.descuento_centavos)}</span></span>
+							</div>
+						);
+					})}
+					{v.descuento_centavos > 0 && <span class="flex justify-between font-medium text-gray-500"><span>{v.descuento_porcentaje}% menos en toda la venta</span><span>− {pesos(v.descuento_centavos)}</span></span>}
+				</div>
+			</div>
+			<a href={`/admin/ventas-local/${v.id}/ticket`} target="_blank" class="btn btn-tinta"><Printer class="size-[18px]" aria-hidden="true" />Reimprimir el ticket</a>
+			{v.estado === 'anulada' ? <p class="bg-error-50 text-error-600 rounded-xl px-4 py-3 font-semibold">Anulada el {dia(v.anulada_en)} · {v.motivo_anulacion}</p>
+			: v.se_puede_anular ? (
+				<details>
+					<summary class="btn btn-peligro-suave w-full"><Ban class="size-[18px]" aria-hidden="true" />Anular la venta</summary>
+					<form method="post" class="flex flex-col gap-2.5 pt-3">
+						<input type="hidden" name="id" value={v.id} />
+						<label class="etiqueta mb-0" for="motivo">¿Por qué se anula?</label>
+						<input id="motivo" name="motivo" required maxlength="200" class="campo" placeholder="Por ejemplo: se arrepintió" />
+						<p class="text-sm font-medium text-gray-500">Las prendas vuelven al stock y la plata sale de la caja.</p>
+						<button class="btn btn-peligro">Confirmar la anulación</button>
+					</form>
+				</details>
+			) : <p class="text-sm font-medium text-gray-500">Su caja ya se cerró: no se puede anular.</p>}
+		</Fragment>
+	)}
+</Panel>

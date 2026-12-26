@@ -1,6 +1,5 @@
-// El panel de admin en un navegador real: login, cada pantalla sin errores, modales de alta, redirecciones, portada con
-// arrastre de secciones y cierre de sesión. Lo que crea lo borra; lo que no tiene forma de borrarse (categorías) solo
-// se crea en local.
+// El panel de admin en un navegador real: login, cada pantalla sin errores, portada con arrastre de secciones y cierre de
+// sesión. Lo propio de cada pantalla lo prueban los *-panel.check.mjs (solo en local).
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { ADMIN, BASE, LOCAL, PREFIJO, abrirNavegador, api, ingresarAlPanel, paginaNueva } from './comun.mjs';
@@ -31,12 +30,27 @@ test('login: sin sesión manda al login, una contraseña mala avisa y la buena e
 
 const PANTALLAS = {
   '/admin': null,
-  '/admin/pedidos': 'Ventas',
+  '/admin/pedidos': 'Ventas online',
   '/admin/productos': 'Productos',
   '/admin/productos/carga-rapida': null,
   '/admin/categorias': 'Categorías',
   '/admin/colecciones': null,
-  '/admin/portada': 'Editar página',
+  '/admin/portada': 'Portada',
+  '/admin/cobrar': null,
+  '/admin/ventas-local': 'Ventas del local',
+  '/admin/caja': null,
+  '/admin/caja/cierres': null,
+  '/admin/stock': null,
+  '/admin/stock/movimientos': null,
+  '/admin/stock/ingreso': null,
+  '/admin/etiquetas': null,
+  '/admin/cabecera': null,
+  '/admin/textos': null,
+  '/admin/links': null,
+  '/admin/promociones': 'Descuentos',
+  '/admin/cuentas': 'Vendedoras',
+  '/admin/faltan': null,
+  '/admin/mas': 'Más',
   '/admin/envios': null,
   '/admin/configuracion': null,
   '/admin/reportes': null,
@@ -68,86 +82,6 @@ test('cada pantalla del panel carga con su título y sin errores', async () => {
     if (r.status() !== 200 || errores.length) fallas.push(`${ruta}: ${r.status()} ${errores.join(' | ')}`);
   }
   assert.deepEqual(fallas, []);
-});
-
-test('ventas: buscar y filtrar por estado', async () => {
-  await pagina.goto(`${BASE}/admin/pedidos`);
-  await pagina.getByRole('searchbox', { name: 'Buscar ventas' }).fill('SUK');
-  await pagina.keyboard.press('Enter');
-  await pagina.waitForURL(/q=SUK/);
-  sinErrores();
-});
-
-test('modales de alta: producto, categoría y colección se abren y se cierran', async () => {
-  for (const [ruta, id] of [['/admin/productos', 'alta-producto'], ['/admin/categorias', 'alta-categoria'], ['/admin/colecciones', 'alta-coleccion']]) {
-    await pagina.goto(`${BASE}${ruta}`);
-    await pagina.locator(`[data-alta="${id}"]`).click();
-    const ventana = pagina.locator(`dialog#${id}`);
-    await ventana.waitFor({ state: 'visible' });
-    await ventana.locator('[data-cerrar]').first().click();
-    await ventana.waitFor({ state: 'hidden' });
-  }
-  sinErrores();
-});
-
-test('alta de producto desde el modal y borrado desde la lista', async () => {
-  const nombre = `${PREFIJO} Remera ${sufijo}`;
-  await pagina.goto(`${BASE}/admin/productos`);
-  await pagina.locator('[data-alta="alta-producto"]').click();
-  const ventana = pagina.locator('dialog#alta-producto');
-  await ventana.locator('input[name=nombre]').fill(nombre);
-  await ventana.locator('input[name=precio]').fill('18.500');
-  await ventana.getByRole('button', { name: 'Crear borrador' }).click();
-  await pagina.waitForURL(/\/admin\/productos\/\d+\?ok$/);
-  const id = pagina.url().match(/productos\/(\d+)/)[1];
-  await pagina.getByRole('heading', { level: 1 }).waitFor();
-  await pagina.goto(`${BASE}/admin/productos?q=${encodeURIComponent(nombre)}`);
-  await pagina.locator(`summary[aria-label="Borrar ${nombre}"]`).click();
-  await pagina.getByRole('button', { name: '¿Borrar?' }).click();
-  await pagina.waitForURL(/\/admin\/productos\?(ok|oculto)/);
-  assert.equal((await api('GET', `/admin/productos/${id}`, undefined, await cookie())).status, 404, 'el borrador se borra del todo');
-  sinErrores();
-});
-
-test('local: alta de categoría desde el modal (no hay forma de borrarla)', { skip: !LOCAL || undefined }, async () => {
-  const nombre = `${PREFIJO} Categoría ${sufijo}`;
-  await pagina.goto(`${BASE}/admin/categorias`);
-  await pagina.locator('[data-alta="alta-categoria"]').click();
-  await pagina.locator('dialog#alta-categoria input[name=nombre]').fill(nombre);
-  await pagina.getByRole('button', { name: 'Crear categoría' }).click();
-  await pagina.waitForURL(/\/admin\/categorias\?ok$/);
-  await pagina.getByText(nombre).first().waitFor();
-  sinErrores();
-});
-
-test('redirecciones: se carga una, la tienda la sigue y se borra', async () => {
-  const desde = `/e2e-viejo-${sufijo}`;
-  await pagina.goto(`${BASE}/admin/redirecciones`);
-  await pagina.locator('[data-alta="alta-redireccion"]').click();
-  await pagina.locator('input[name=desde]').fill(desde);
-  await pagina.locator('input[name=hacia]').fill('/productos');
-  await pagina.getByRole('button', { name: 'Agregar' }).click();
-  await pagina.waitForURL(/\/admin\/redirecciones\?ok$/);
-  const r = await fetch(`${BASE}${desde}?utm=1`, { redirect: 'manual' });
-  assert.equal(r.status, 301);
-  assert.equal(r.headers.get('location'), '/productos?utm=1');
-  await pagina.locator(`summary[aria-label="Borrar la redirección desde ${desde}"]`).click();
-  await pagina.getByRole('button', { name: '¿Borrar?' }).click();
-  await pagina.waitForURL(/\/admin\/redirecciones\?ok$/);
-  assert.equal(await pagina.getByText(desde).count(), 0);
-  sinErrores();
-});
-
-test('reportes: cambiar el rango de fechas', async () => {
-  await pagina.goto(`${BASE}/admin/reportes`);
-  // Un solo campo con calendario: dos toques (el 1 del mes y el último día habilitado) arman el rango.
-  await pagina.locator('[data-rango] input[readonly]').click();
-  const dias = pagina.locator('.flatpickr-calendar.open .flatpickr-day:not(.prevMonthDay):not(.nextMonthDay):not(.flatpickr-disabled)');
-  await dias.first().click();
-  await dias.last().click(); // el último día habilitado (hoy)
-  await pagina.getByRole('button', { name: 'Ver' }).click();
-  await pagina.waitForURL(/desde=\d{4}-\d{2}-01&hasta=\d{4}-\d{2}-\d{2}/);
-  sinErrores();
 });
 
 test('emails: cada plantilla abre su editor', async () => {

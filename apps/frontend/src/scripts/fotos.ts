@@ -71,9 +71,11 @@ for (const form of document.querySelectorAll<HTMLFormElement>('form[data-subida]
         principal.value = '';
         return;
       }
-      // Se vuelve a la misma pestaña (#imagen en Configuración); a la misma dirección con # el navegador no recargaría.
-      if (location.search === '?ok' && location.hash) location.reload();
-      else location.assign(`${location.pathname}?ok${location.hash}`);
+      // Se vuelve a la misma pantalla, con lo que estaba elegido (?ver=…, #parte). A la misma dirección con # el navegador no recargaría.
+      const otros = location.search.slice(1).split('&').filter((p) => p && p !== 'ok');
+      const destino = `${location.pathname}?${[...otros, 'ok'].join('&')}${location.hash}`;
+      if (destino === location.pathname + location.search + location.hash) location.reload();
+      else location.assign(destino);
     } catch (e) {
       decir(e instanceof Error ? e.message : 'No se pudo subir la foto.', true);
       if (boton) boton.disabled = false;

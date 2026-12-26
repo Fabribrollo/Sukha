@@ -1,8 +1,7 @@
 ---
-import { GripVertical, Palette, Pencil, Plus, Ruler, Save, X } from '@lucide/astro';
+import { GripVertical, Pencil, Plus, Save, X } from '@lucide/astro';
 import Campo from '../../components/panel/Campo.astro';
-import Tarjeta from '../../components/panel/Tarjeta.astro';
-import Vacio from '../../components/panel/Vacio.astro';
+import CatalogoNav from '../../components/panel/CatalogoNav.astro';
 import Panel from '../../layouts/Panel.astro';
 import { api, leer } from '../../lib/api';
 import { errorDe, txt } from '../../lib/panel';
@@ -30,39 +29,34 @@ const dialogo = 'm-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl p-0 backdrop:bg
 ---
 
 <Panel titulo="Talles y colores" error={error}>
-	<div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
-		<Tarjeta titulo="Talles">
-			<Ruler slot="icono" class="size-5 text-gray-400" aria-hidden="true" />
-			<button slot="acciones" type="button" data-alta="alta-talle" class="btn btn-primario"><Plus class="size-4" aria-hidden="true" />Nuevo</button>
-			{talles.length === 0 && <Vacio texto="Todavía no hay talles"><Ruler aria-hidden="true" /></Vacio>}
-			<ul data-lista data-orden="/api/admin/talles/orden" class="divide-y divide-gray-100 rounded-xl border border-gray-200">
-				{talles.map((t) => (
-					<li data-id={t.id} class="flex items-center gap-1 bg-white py-1.5 pr-2 pl-1">
-						<button type="button" data-asa class="btn-icono size-9 cursor-grab touch-none" title="Arrastrar para ordenar" aria-label={`Ordenar el talle ${t.nombre}`}><GripVertical class="size-4" aria-hidden="true" /></button>
-						<span class="flex-1 text-sm font-medium text-gray-700">{t.nombre}</span>
-						<button type="button" data-editar="editar-talle" data-datos={JSON.stringify({ id: t.id, nombre: t.nombre })} class="btn-icono" title="Editar" aria-label={`Editar el talle ${t.nombre}`}><Pencil class="size-5" aria-hidden="true" /></button>
+	<CatalogoNav slot="secciones" actual="opciones" />
+	<div class="grid gap-x-14 gap-y-8 lg:grid-cols-2">
+		<section>
+			<div class="flex min-h-11 items-center gap-2"><h2 class="flex-1 text-lg font-bold">Talles</h2><button type="button" data-alta="alta-talle" class="btn btn-secundario"><Plus class="size-[18px]" aria-hidden="true" />Talle</button></div>
+			<ul data-lista data-orden="/api/admin/talles/orden">
+				{talles.map((x) => (
+					<li data-id={x.id} class="flex min-h-[55px] items-center gap-3 border-b border-gray-300 bg-white">
+						<button type="button" data-asa class="-mx-2.5 flex size-10 flex-none cursor-grab touch-none items-center justify-center text-gray-400 active:cursor-grabbing" title="Arrastrar para ordenar" aria-label={`Ordenar ${x.nombre}`}><GripVertical class="size-[18px]" aria-hidden="true" /></button>
+						<span data-nombre class="flex h-9 min-w-12 items-center justify-center rounded-[10px] bg-gray-100 px-2.5 text-base font-extrabold">{x.nombre}</span>
+						<button type="button" data-editar="editar-talle" data-datos={JSON.stringify({ id: x.id, nombre: x.nombre })} class="ml-auto flex size-10 flex-none cursor-pointer items-center justify-center rounded-xl bg-gray-100 text-gray-500 hover:bg-[#ebe8e2]" title="Editar" aria-label={`Editar ${x.nombre}`}><Pencil class="size-5" aria-hidden="true" /></button>
 					</li>
 				))}
 			</ul>
-			<p data-estado role="status" class="text-theme-xs mt-3 min-h-4 text-gray-500">El orden se ve en los filtros y en la ficha de la tienda.</p>
-		</Tarjeta>
-
-		<Tarjeta titulo="Colores">
-			<Palette slot="icono" class="size-5 text-gray-400" aria-hidden="true" />
-			<button slot="acciones" type="button" data-alta="alta-color" class="btn btn-primario"><Plus class="size-4" aria-hidden="true" />Nuevo</button>
-			{colores.length === 0 && <Vacio texto="Todavía no hay colores"><Palette aria-hidden="true" /></Vacio>}
-			<ul data-lista data-orden="/api/admin/colores/orden" class="divide-y divide-gray-100 rounded-xl border border-gray-200">
-				{colores.map((c) => (
-					<li data-id={c.id} class="flex items-center gap-1 bg-white py-1.5 pr-2 pl-1">
-						<button type="button" data-asa class="btn-icono size-9 cursor-grab touch-none" title="Arrastrar para ordenar" aria-label={`Ordenar el color ${c.nombre}`}><GripVertical class="size-4" aria-hidden="true" /></button>
-						<span class="size-6 shrink-0 rounded-full border border-gray-200" style={`background:${c.hex ?? 'transparent'}`} aria-hidden="true"></span>
-						<span class="ml-2 flex-1 text-sm font-medium text-gray-700">{c.nombre}</span>
-						<button type="button" data-editar="editar-color" data-datos={JSON.stringify({ id: c.id, nombre: c.nombre, hex: c.hex ?? '#888888' })} class="btn-icono" title="Editar" aria-label={`Editar el color ${c.nombre}`}><Pencil class="size-5" aria-hidden="true" /></button>
+			<p data-estado role="status" class="pt-2 text-sm font-medium text-gray-500 empty:hidden"></p>
+		</section>
+		<section>
+			<div class="flex min-h-11 items-center gap-2"><h2 class="flex-1 text-lg font-bold">Colores</h2><button type="button" data-alta="alta-color" class="btn btn-secundario"><Plus class="size-[18px]" aria-hidden="true" />Color</button></div>
+			<ul data-lista data-orden="/api/admin/colores/orden">
+				{colores.map((x) => (
+					<li data-id={x.id} class="flex min-h-[55px] items-center gap-3 border-b border-gray-300 bg-white">
+						<button type="button" data-asa class="-mx-2.5 flex size-10 flex-none cursor-grab touch-none items-center justify-center text-gray-400 active:cursor-grabbing" title="Arrastrar para ordenar" aria-label={`Ordenar ${x.nombre}`}><GripVertical class="size-[18px]" aria-hidden="true" /></button>
+						<span class="size-9 flex-none rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,.15)]" style={`background:${x.hex ?? 'transparent'}`} aria-hidden="true"></span><span data-nombre class="text-base font-semibold">{x.nombre}</span>
+						<button type="button" data-editar="editar-color" data-datos={JSON.stringify({ id: x.id, nombre: x.nombre, hex: x.hex ?? '#888888' })} class="ml-auto flex size-10 flex-none cursor-pointer items-center justify-center rounded-xl bg-gray-100 text-gray-500 hover:bg-[#ebe8e2]" title="Editar" aria-label={`Editar ${x.nombre}`}><Pencil class="size-5" aria-hidden="true" /></button>
 					</li>
 				))}
 			</ul>
-			<p data-estado role="status" class="text-theme-xs mt-3 min-h-4 text-gray-500">El orden se ve en los filtros y en la ficha de la tienda.</p>
-		</Tarjeta>
+			<p data-estado role="status" class="pt-2 text-sm font-medium text-gray-500 empty:hidden"></p>
+		</section>
 	</div>
 
 	{[

@@ -1,4 +1,4 @@
-import { confirmar } from './dialogo-panel';
+import { avisar as mostrar, confirmar } from './dialogo-panel';
 // Barra de guardado (components/panel/BarraGuardado.astro). Los <form data-pendiente="Nombre"> de la página no se guardan
 // solos: al cambiar algo aparece la barra, y «Guardar» (o el botón propio del formulario) manda los cambiados uno por uno a
 // la misma página, pidiendo JSON. Si uno falla, dice cuál y deja lo escrito como está. «Descartar» vuelve a cargar la página.
@@ -6,8 +6,10 @@ import { confirmar } from './dialogo-panel';
 // páginas ya preparadas (speculation rules), pero el clic pasa igual por acá.
 
 const barra = document.querySelector<HTMLElement>('[data-barra-guardado]')!;
-const texto = barra.querySelector<HTMLElement>('[data-barra-texto]')!;
-const botones = barra.querySelectorAll('button');
+// Con la barra «fija» (la ficha de un producto) Guardar está siempre a la vista, arriba: la barra no se ve y solo lleva la cuenta.
+const fija = 'fija' in barra.dataset;
+const texto = barra.querySelector<HTMLElement>('[data-barra-texto]');
+const botones = document.querySelectorAll<HTMLButtonElement>('[data-guardar], [data-descartar]');
 const formularios = [...document.querySelectorAll<HTMLFormElement>('form[data-pendiente]')];
 const valores = (f: HTMLFormElement) => JSON.stringify([...new FormData(f)]);
 const cargados = new Map(formularios.map((f) => [f, valores(f)]));
@@ -16,8 +18,9 @@ const PREGUNTA = 'Tenés cambios sin guardar. Si salís, se pierden. ¿Salir igu
 let saliendo = false;
 
 const decir = (mensaje: string, error = false) => {
-  texto.textContent = mensaje;
-  texto.classList.toggle('text-error-600', error);
+  if (fija) { if (error) void mostrar(mensaje); return; }
+  texto!.textContent = mensaje;
+  texto!.classList.toggle('text-error-600', error);
 };
 const avisar = (e: BeforeUnloadEvent) => !saliendo && !barra.hidden && e.preventDefault();
 const revisar = () => {
@@ -30,7 +33,7 @@ const revisar = () => {
   else removeEventListener('beforeunload', avisar);
 };
 // Después del evento, para ver también lo que cambian otros scripts (etiquetas de materiales, combos que crean opciones).
-for (const f of formularios) for (const tipo of ['input', 'change', 'click']) f.addEventListener(tipo, () => setTimeout(revisar));
+for (const tipo of ['input', 'change', 'click']) document.addEventListener(tipo, () => setTimeout(revisar));
 
 async function guardar(extra?: HTMLFormElement, boton?: HTMLElement | null) {
   const lista = formularios.filter((f) => f === extra || cambiado(f));
@@ -39,7 +42,7 @@ async function guardar(extra?: HTMLFormElement, boton?: HTMLElement | null) {
   decir('Guardando…');
   for (const f of lista) {
     // El botón que mandó el formulario viaja con él (por ejemplo «Restaurar el original» en Textos).
-    const r = await fetch(location.pathname, { method: 'POST', body: new FormData(f, f === extra ? boton : null), headers: { accept: 'application/json' } }).catch(() => null);
+    const r = await fetch(location.pathname + location.search, { method: 'POST', body: new FormData(f, f === extra ? boton : null), headers: { accept: 'application/json' } }).catch(() => null);
     // Sin JSON (sesión vencida que manda al login, corte) también es error: nunca se da por guardado.
     const cuerpo = (await r?.json().catch(() => null)) as { error?: string } | null;
     if (!r?.ok || !cuerpo) {
@@ -58,8 +61,8 @@ async function guardar(extra?: HTMLFormElement, boton?: HTMLElement | null) {
   else location.assign(destino);
 }
 
-barra.querySelector('[data-guardar]')!.addEventListener('click', () => guardar());
-barra.querySelector('[data-descartar]')!.addEventListener('click', () => {
+for (const b of document.querySelectorAll('[data-guardar]')) b.addEventListener('click', () => guardar());
+document.querySelector('[data-descartar]')?.addEventListener('click', () => {
   saliendo = true;
   location.reload();
 });
